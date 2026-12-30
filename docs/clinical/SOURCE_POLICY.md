@@ -1,0 +1,74 @@
+# Política de Fontes, Rastreabilidade e Uso de IA — CLINBASE
+
+**Versão:** 1.2.1 (Revisão de Escopo — Fontes Normativas de Receituários e Documentos Médicos)  
+
+---
+
+## 1. Princípio de Confiança Clínica `[Fundador]`
+
+No CLINBASE, **toda informação terapêutica, dose, protocolo, classificação de acesso ao SUS ou dado econômico deve possuir fonte identificável, data de verificação e revisão humana qualificada antes da publicação**.
+
+- É **terminantemente proibido** inventar doses, intervalos, contraindicações, protocolos, preços ou citações.
+- Conteúdo sem ao menos uma fonte vinculada **não pode ser publicado** (restrição aplicada no servidor e no painel administrativo).
+- Disponibilidade no SUS e informações econômicas **só podem ser exibidas** quando houver fonte oficial/autorizada e dados reais validados.
+
+---
+
+## 2. Hierarquia de Fontes Aceitas `[Fundador]` + `[Proposta Técnica]`
+
+### Nível 1 — Fontes Governamentais, Sanitárias e Ético-Normativas Brasileiras (Obrigatórias para SUS, Registro, Receituários e Documentos Médicos)
+- **Ministério da Saúde** (Cadernos de Atenção Básica, manuais, notas técnicas oficiais, **Instruções oficiais de preenchimento do LME**, **Fluxo de acesso ao CEAF** e **Manual de instruções para preenchimento da Declaração de Óbito**).
+- **CONITEC** (Comissão Nacional de Incorporação de Tecnologias no SUS) e **PCDTs** (Protocolos Clínicos e Diretrizes Terapêuticas).
+- **RENAME** (Relação Nacional de Medicamentos Essenciais — edição vigente claramente citada).
+- **ANVISA** (Bulário Eletrônico oficial, registro sanitário, notas de farmacovigilância e **Modelos de receituários físicos / SNCR**, acompanhando rigorosamente datas de obrigatoriedade como os modelos vigentes a partir de 18/05/2026 — jamais exibir modelos antigos como vigentes).
+- **Conselho Federal de Medicina (CFM)** (resoluções normativas vigentes para documentação médica, incluindo a **Resolução CFM nº 2.381/2024** para atestados, declarações e relatórios médicos).
+- **CMED / ANVISA** (Listas de Preço Máximo ao Consumidor — exclusivamente como referência de **teto regulatório**, nunca rotulada como preço médio de farmácia).
+
+#### Referências Oficiais Primárias Registradas para Curadoria do Módulo 08 *(v1.2.1)* `[Fundador]`
+- Modelos de receituários físicos da ANVISA: `https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados/sncr/receituario-fisico`
+- Instruções oficiais de preenchimento do LME (Ministério da Saúde): `https://www.gov.br/saude/pt-br/composicao/sectics/daf/publicacoes/4-instrucoes-preenchimento-lme.pdf`
+- Fluxo de acesso ao CEAF (Ministério da Saúde): `https://www.gov.br/saude/pt-br/composicao/sectics/daf/ceaf/ceaf/`
+- Manual de instruções para preenchimento da Declaração de Óbito (Ministério da Saúde): `https://www.gov.br/saude/pt-br/centrais-de-conteudo/publicacoes/svsa/vigilancia/declaracao-de-obito-manual-de-instrucoes-para-preenchimento.pdf/view`
+- Resolução CFM nº 2.381/2024 (Portal Oficial do CFM — verificar redação vigente atualizada no ato da curadoria).
+
+### Nível 2 — Diretrizes de Sociedades Médicas (Nacionais e Internacionais)
+- Sociedades médicas brasileiras reconhecidas (ex.: SBC, SBPT, SBI, SBN, SBD, AMIB, SBP, FEBRASGO, ABN, SBR, entre outras, conforme a especialidade).
+- Diretrizes internacionais de referência quando aplicáveis e contextualizadas para a prática brasileira (ex.: ESC, AHA/ACC, Surviving Sepsis Campaign, GOLD, KDIGO, IDSA, ADA), sempre sinalizando eventuais diferenças de disponibilidade de fármacos no Brasil.
+
+### Nível 3 — Literatura Científica Primária e Obras de Referência
+- Revisões sistemáticas, ensaios clínicos publicados em periódicos revisados por pares e tratados médicos reconhecidos (como apoio complementar, nunca substituindo diretrizes vigentes ou bulas regulatórias em caso de conflito de segurança).
+
+---
+
+## 3. Metadados Obrigatórios de Cada Fonte (`sources`) `[Fundador]`
+
+Toda fonte cadastrada deve conter:
+- **Instituição responsável** (ex.: Ministério da Saúde / CONITEC).
+- **Título oficial do documento**.
+- **Tipo de fonte** (diretriz, PCDT, RENAME, bula ANVISA, artigo, etc.).
+- **Ano de publicação** e **versão/edição** (quando aplicável).
+- **URL oficial** (quando disponível publicamente) e **data de acesso/verificação**.
+- **Nota de licença / direitos autorais**.
+
+---
+
+## 4. Direitos Autorais e Redação Autoral `[Fundador]` + `[Proposta Técnica]`
+
+- **Proibido plágio ou transcrição integral:** Não copiar textos, fluxogramas ou tabelas protegidas por direitos autorais de sociedades médicas ou livros pagos.
+- **Síntese original com citação:** Os editores médicos do CLINBASE redigem sínteses clínicas originais, estruturadas nos blocos da plataforma, apontando exatamente de qual documento/seção a evidência foi extraída.
+- **Links externos:** Sempre que a diretriz oficial for pública, fornecer o link direto para o documento original.
+
+---
+
+## 5. Política Rigorosa para Inteligência Artificial `[Fundador]`
+
+### O que a IA PODE fazer (em fases futuras, a partir da Fase 4):
+1. Monitorar portais e identificar publicações de novas versões de diretrizes, PCDTs, RENAME ou bulas.
+2. Comparar (diff) uma versão anterior de um documento com a nova versão para destacar o que mudou.
+3. Gerar **rascunhos internos de proposta de atualização** na fila do painel administrativo, com apontamento explícito das páginas/seções da fonte oficial.
+4. Melhorar a busca semântica para localizar **conteúdos já revisados e publicados** dentro do CLINBASE.
+
+### O que a IA NUNCA PODE fazer:
+1. **Nunca publicar** conteúdo novo ou alterações terapêuticas automaticamente sem revisão e aprovação humana qualificada.
+2. **Nunca apresentar** texto gerado por IA ao usuário final como se fosse uma diretriz oficial ou conduta validada.
+3. **Nunca fabricar** doses, ajustes renais, interações ou referências bibliográficas.
