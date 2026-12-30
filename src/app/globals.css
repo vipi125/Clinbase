@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   CLINBASE Design System Tokens (v1.2)
+   Paleta institucional: Azul-petróleo profundo, verde-azulado, branco e cinzas frios.
+   Contraste WCAG AA (>= 4.5:1) garantido nos modos Claro e Escuro.
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  /* Marca */
+  --color-brand-primary: #0f3d4c;
+  --color-brand-primary-hover: #0a2c37;
+  --color-brand-primary-muted: #1c5568;
+  --color-brand-primary-foreground: #ffffff;
+  --color-brand-accent: #0e8a7e;
+  --color-brand-accent-hover: #0b7066;
+  --color-brand-accent-soft: #e6f5f3;
+  --color-brand-accent-foreground: #0a4f48;
+
+  /* Superfícies */
+  --color-surface-canvas: #f6f8f9;
+  --color-surface-card: #ffffff;
+  --color-surface-subtle: #eef2f5;
+  --color-border-subtle: #dce4e8;
+  --color-border-strong: #c2cfd6;
+
+  /* Tipografia */
+  --color-text-primary: #0f232a;
+  --color-text-secondary: #4b636b;
+  --color-text-muted: #5a7078;
+
+  /* Semânticas clínicas */
+  --color-clinical-warning-text: #92400e;
+  --color-clinical-warning-bg: #fef3c7;
+  --color-clinical-danger-text: #991b1b;
+  --color-clinical-danger-bg: #fee2e2;
+  --color-clinical-sus-basic-text: #065f46;
+  --color-clinical-sus-basic-bg: #ecfdf5;
+  --color-clinical-sus-pcdt-text: #1e40af;
+  --color-clinical-sus-pcdt-bg: #eff6ff;
+  --color-clinical-private-text: #334155;
+  --color-clinical-private-bg: #f1f5f9;
+
+  /* Scrollbar */
+  --color-scrollbar-thumb: #b4c4cc;
+  --color-scrollbar-track: transparent;
+
+  accent-color: var(--color-brand-accent);
+  scrollbar-color: var(--color-scrollbar-thumb) var(--color-scrollbar-track);
+}
+
+:root.light {
+  color-scheme: light;
+}
+
+:root.dark {
+  color-scheme: dark;
+
+  /* Marca (Modo Escuro — leitura confortável em plantão noturno) */
+  --color-brand-primary: #e6f2f5;
+  --color-brand-primary-hover: #ffffff;
+  --color-brand-primary-muted: #1b6b7f;
+  --color-brand-primary-foreground: #0b1519;
+  --color-brand-accent: #2dd4bf;
+  --color-brand-accent-hover: #5eead4;
+  --color-brand-accent-soft: #123537;
+  --color-brand-accent-foreground: #5eead4;
+
+  /* Superfícies */
+  --color-surface-canvas: #0b1519;
+  --color-surface-card: #112026;
+  --color-surface-subtle: #172b33;
+  --color-border-subtle: #233b45;
+  --color-border-strong: #31505e;
+
+  /* Tipografia */
+  --color-text-primary: #edf4f6;
+  --color-text-secondary: #9bb2ba;
+  --color-text-muted: #849da6;
+
+  /* Semânticas clínicas (Dark) */
+  --color-clinical-warning-text: #fbbf24;
+  --color-clinical-warning-bg: #3b290b;
+  --color-clinical-danger-text: #f87171;
+  --color-clinical-danger-bg: #3d1518;
+  --color-clinical-sus-basic-text: #34d399;
+  --color-clinical-sus-basic-bg: #0e2f24;
+  --color-clinical-sus-pcdt-text: #60a5fa;
+  --color-clinical-sus-pcdt-bg: #132644;
+  --color-clinical-private-text: #cbd5e1;
+  --color-clinical-private-bg: #1e2c33;
+
+  /* Scrollbar */
+  --color-scrollbar-thumb: #35505c;
+  --color-scrollbar-track: transparent;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-surface-canvas);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+
+  /* Foco de teclado sempre visível (WCAG AA) */
+  :focus-visible {
+    outline: 2px solid var(--color-brand-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* ==========================================================================
+   Elementos nativos <dialog> (Busca Global e Drawer Mobile)
+   Contenção de scroll sem bloquear o body com overflow: hidden.
+   ========================================================================== */
+
+dialog.clinbase-dialog {
+  color: var(--color-text-primary);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  max-width: none;
+  max-height: none;
+}
+
+dialog.clinbase-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.clinbase-dialog::backdrop {
+  background: rgba(9, 20, 26, 0.56);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.tabular-clinical {
+  font-variant-numeric: tabular-nums;
+}
