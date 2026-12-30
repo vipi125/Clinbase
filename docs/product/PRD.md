@@ -1,14 +1,14 @@
 # PRD — Documento de Requisitos do Produto (CLINBASE)
 
-**Versão:** 1.2.1 (Revisão de Escopo — Urologia, Regras de Receituário e Módulo 08)  
-**Data:** 2026-12-26  
-**Status:** Etapa 1.1 concluída; revisão de escopo consolidada antes do início da Etapa 1.2  
+**Versão:** 1.3 (Arquitetura de Referência — Cloudflare Workers + Hyperdrive + Neon PostgreSQL + Better Auth)  
+**Data:** 2026-12-30  
+**Status:** Bloco 1.2.0 consolidado — aguardando aprovação para iniciar o Bloco 1.2.1  
 
 ---
 
 ## 1. Objetivo deste Documento
 
-Definir de forma clara, verificável e sem ambiguidades o escopo do produto **CLINBASE** *(nova identidade do projeto anteriormente denominado INSIGHTS)*, separando o **MVP (v0.1)** das **fases evolutivas**, distinguindo requisitos do fundador (`[Fundador]`) de recomendações técnicas (`[Proposta Técnica]`) e registrando as decisões aprovadas na revisão v1.2.
+Definir de forma clara, verificável e sem ambiguidades o escopo do produto **CLINBASE** *(nova identidade do projeto anteriormente denominado INSIGHTS)*, separando o **MVP (v0.1)** das **fases evolutivas**, distinguindo requisitos do fundador (`[Fundador]`) de recomendações técnicas (`[Proposta Técnica]`) e registrando as decisões consolidadas na arquitetura **v1.3**.
 
 ---
 
@@ -25,7 +25,7 @@ Definir de forma clara, verificável e sem ambiguidades o escopo do produto **CL
    - **Regra explícita:** A autodeclaração **nunca** deve ser exibida ou tratada como verificação profissional.
 4. **Tema Claro e Escuro desde o Início:**
    - Suporte nativo a modo claro, modo escuro e preferência do sistema desde a Etapa 1.1, preservando legibilidade e contraste WCAG AA em ambos.
-5. **Stack Técnica Confirmada:** Next.js App Router, React, TypeScript, Tailwind CSS, Supabase (PostgreSQL/Auth/Storage/Supavisor) e Drizzle ORM — sem troca de tecnologias sem justificativa formal, comparativo de vantagens/desvantagens e análise de impacto em custos.
+5. **Stack Técnica Aprovada (v1.3):** Next.js 15 (App Router), React 19, TypeScript (`strict`), Tailwind CSS 4, **Cloudflare Workers via `@opennextjs/cloudflare` (OpenNext)**, **Neon PostgreSQL (`aws-sa-east-1`, São Paulo)** conectado via **Cloudflare Hyperdrive (`caching.disabled = true`)**, **Drizzle ORM + Drizzle Kit (SQL explícito)**, **Better Auth + Drizzle**, **Cloudflare R2** (armazenamento futuro) e **GitHub** — sem troca de tecnologias sem justificativa formal, comparativo de vantagens/desvantagens e análise de impacto em custos.
 
 ---
 
@@ -37,7 +37,7 @@ O MVP preserva a arquitetura preparada para os **8 módulos estruturais** do pro
 
 | # | Frente Prioritária | Escopo no MVP v0.1 | Status Atual |
 | --- | --- | --- | --- |
-| **1** | **Identidade Visual, Tema e Estrutura Principal** | Direção visual Proposta A (refinável), modo claro e escuro desde o início, página inicial, layout responsivo (desktop/tablet/celular) e aviso legal clínico | Implementado (Etapa 1.1 — pendente sincronizar aba Documentos Médicos e Urologia) |
+| **1** | **Identidade Visual, Tema e Estrutura Principal** | Direção visual Proposta A (refinável), modo claro e escuro desde o início, página inicial editorial, layout responsivo (desktop/tablet/celular), aba Documentos Médicos, 4 especialidades-piloto e aviso legal clínico | Implementado (Etapa 1.1 + Refinamento Editorial Ondas 1–4) |
 | **2** | **Acesso Híbrido e Perfil** | Consulta pública a conteúdos selecionados + cadastro/login gratuito + perfil com autodeclaração (`estudante`, `interno`, `residente`, `médico`, marcada como não verificada), região (UF/município) e preferência de tema | Planejado (Etapa 1.2) |
 | **3** | **Navegação Hierárquica e Busca Global** | Sumário lateral permanente expansível em múltiplos níveis + lupa global (`Ctrl+K`) com busca híbrida priorizando match exato, suporte a siglas ambíguas, sinônimos/termos populares, diferenciação entre princípio ativo e nome comercial, agrupada por categoria (incluindo busca própria em Documentos Médicos) | Planejado (Etapas 1.5 e 1.7) |
 | **4** | **Biblioteca Clínica (Módulo 01 + Base Módulo 04)** | Arquitetura aberta para N especialidades (18 cadastradas inicialmente, incluindo Urologia); conteúdos-piloto de qualidade em **Cardiologia, Clínica Médica, Emergência e Urologia**; páginas em blocos independentes e copiáveis + linhas terapêuticas | Planejado (Etapa 1.5) |
@@ -89,7 +89,7 @@ O sistema e a equipe devem distinguir rigorosamente 4 estados distintos — **ne
 ### RF-01 — Acesso Híbrido, Autenticação, Perfil e Preferências
 - Visitantes anônimos podem navegar pela página inicial e consultar conteúdos publicados marcados como `public_selected`.
 - Ao tentar acessar um conteúdo `authenticated_only`, favoritar ou ver histórico, o visitante recebe convite objetivo para cadastro/login gratuito.
-- Cadastro e login gratuitos por e-mail/senha via Supabase Auth.
+- Cadastro e login gratuitos por e-mail/senha via **Better Auth + Drizzle** (tabelas de autenticação no schema `auth` separadas das tabelas clínicas, com transações próprias para cadastro, sessões, troca/reset de senha e exclusão de conta LGPD).
 - Perfil do usuário contendo: nome, **categoria profissional autodeclarada** (`estudante`, `interno`, `residente`, `médico` — claramente não verificada), especialidade de interesse opcional, localização regional (UF/município) e preferência de tema (`sistema`, `claro`, `escuro`).
 - Controle de papéis (RBAC): `reader`, `editor`, `clinical_reviewer`, `admin`.
 
@@ -173,16 +173,16 @@ O sistema e a equipe devem distinguir rigorosamente 4 estados distintos — **ne
 | Categoria | Requisito | Meta Inicial `[Proposta Técnica]` |
 | --- | --- | --- |
 | **Desempenho** | Carregamento rápido em consultório e 4G de plantão | Páginas clínicas com TTFB < 400ms (leitura otimizada via `published_snapshot`) e busca global < 300ms |
-| **Segurança** | Defesa em profundidade real (Next.js `ActorContext` + Supabase RLS + Zod + sanitização) | Nenhuma operação considerada segura apenas por ocultação na UI; testes automatizados de chamadas diretas às APIs |
+| **Segurança** | Defesa em profundidade real (`ActorContext` no servidor + Better Auth separado + `withActorTransaction()` com `set_config(..., true)` + `FORCE RLS` no Neon + Zod allow-list + sanitização) | Nenhuma operação considerada segura apenas por ocultação na UI; zero credenciais administrativas/`DIRECT_DATABASE_URL` no Worker; testes automatizados de chamadas diretas às APIs e isolamento concorrente |
 | **Acessibilidade e Temas** | Leitura confortável diurna e noturna | Contraste WCAG AA em **ambos os temas (claro e escuro)**, navegação por teclado, sem flash de tema ao carregar |
-| **Privacidade (LGPD)** | Minimização de dados pessoais; zero dados de pacientes (PHI) | Consentimento explícito, limpeza de histórico e exclusão de conta |
+| **Privacidade (LGPD)** | Minimização de dados pessoais; residência de dados no Brasil (`aws-sa-east-1`); zero dados de pacientes (PHI) | Consentimento explícito, limpeza de histórico, exclusão/anonimização de conta e proibição de copiar dados de produção para `dev`/`staging` |
 | **Rastreabilidade** | Nenhuma conduta clínica órfã de evidência | Bloqueio técnico no servidor impedindo publicação sem fonte identificável, data e revisão humana |
-| **Confiabilidade e Backup** | Preservação de dados clínicos e auditoria | Backups diários gerenciados em produção + trilha `audit_logs` append-only |
+| **Confiabilidade e Backup** | Preservação de dados clínicos e auditoria | PITR contínuo em produção (Neon Launch/Scale 7–30 dias) + `pg_dump` semanal criptografado em Cloudflare R2 + trilha `audit_logs` append-only |
 
 ---
 
 ## 7. Pendências Remanescentes (Não Bloqueiam a Engenharia Interna, mas Obrigatórias Antes do Lançamento Público)
 
 1. **Verificação jurídica e comercial da marca CLINBASE `[Pendente de Aprovação]`:** Domínios, redes sociais, busca no INPI e possíveis conflitos no setor médico/tecnológico.
-2. **Fluxo de curadoria do conteúdo médico piloto `[Pendente de Aprovação]`:** Definição de quem redigirá e revisará clinicamente os conteúdos-piloto reais de Cardiologia, Emergência e Clínica Médica com suas fontes primárias.
+2. **Fluxo de curadoria do conteúdo médico piloto `[Pendente de Aprovação]`:** Definição de quem redigirá e revisará clinicamente os conteúdos-piloto reais de Cardiologia, Clínica Médica, Emergência e Urologia com suas fontes primárias.
 3. **Parecer jurídico/regulatório pré-lançamento `[Pendente de Aprovação]`:** Validação de Termos de Uso, Política de Privacidade (LGPD) e enquadramento informativo não-SaMD antes da abertura pública comercial.

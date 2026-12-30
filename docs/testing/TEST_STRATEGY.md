@@ -1,51 +1,102 @@
 # Estratégia de Testes e Qualidade — CLINBASE
 
-**Versão:** 1.2.1 (Revisão de Escopo — Regras de Receituário e Módulo 08)  
+**Versão:** 1.3 (Arquitetura de Referência — Cloudflare Workers + Hyperdrive + Neon PostgreSQL + Better Auth)  
 **Princípio `[Fundador]`:** Nenhuma funcionalidade é considerada concluída sem testes executados e validados — e nenhuma operação é considerada segura apenas porque a interface não oferece acesso a ela.
 
 ---
 
-## 1. Pirâmide de Testes (v1.2) `[Proposta Técnica]`
+## 1. Pirâmide de Testes (v1.3) `[Proposta Técnica]`
 
-| Camada | Ferramenta Recomendada | O que Valida |
+| Camada | Ferramentas & Ambiente | O que Valida |
 | --- | --- | --- |
-| **Análise Estática e Tipagem** | TypeScript (`strict`), ESLint | Contratos de domínio, tipos de `published_snapshot`, ausência de bypass do `ActorContext` |
-| **Testes Unitários** | Vitest | Validadores Zod, formatação de texto copiável de prescrições, máquina de estados editorial (`draft → in_review → published`), lógica de rollback, sanitização Markdown e regras de ranqueamento de busca |
-| **Testes de Integração (Banco, Busca & Segurança)** | Vitest + PostgreSQL/Supabase de teste | Migrações SQL (`immutable_unaccent`, `CHECK` anti-ciclo), geração e leitura de `published_snapshot`, alertas de impacto cruzado, **Busca Médica Híbrida** (siglas ambíguas, termos populares, princípio ativo vs. nome comercial) e **chamadas diretas de acesso não autorizado às APIs e ao PostgREST (RLS)** |
-| **Testes End-to-End (E2E)** | Playwright | Jornadas reais em desktop e mobile, em **modo claro e modo escuro**: consulta pública (`public_selected`), convite para cadastro gratuito, login/autodeclaração, busca `Ctrl+K`, navegação doença → prescrição → medicamento, cópia, favoritos/histórico e ciclo completo de edição + rollback no `/admin` |
-| **Auditoria de Acessibilidade e Contraste** | Playwright + verificação WCAG AA | Contraste ≥ 4.5:1 em **ambos os temas (claro e escuro)**, navegação integral por teclado e ausência de flash de tema ao carregar |
+| **Análise Estática e Tipagem** | TypeScript (`strict`), ESLint, `wrangler types` | Contratos de domínio, tipos de `published_snapshot`, ausência de bypass do `ActorContext`, ausência de `DIRECT_DATABASE_URL` no bundle do Worker |
+| **Testes Unitários** | Vitest | Validadores Zod (allow-list contra *mass assignment*), formatação de texto copiável de prescrições, máquina de estados editorial (`draft → in_review → published`), lógica de rollback, sanitização Markdown e ranqueamento de busca |
+| **Testes de Integração (Banco, Auth, Pooling & Segurança)** | Vitest + Neon PostgreSQL (ambiente independente `dev`/`staging` com dados estruturais/fictícios) + `opennextjs-cloudflare preview` (`workerd`) + Hyperdrive (`caching.disabled = true`) | Migrações Drizzle + SQL (`immutable_unaccent`, `CHECK`, roles `clinbase_migrator`/`clinbase_auth`/`clinbase_app`), transações do Better Auth, **`FORCE RLS` + `default-deny`**, **isolamento concorrente de `ActorContext` no Hyperdrive**, imutabilidade de `content_versions`, `published_snapshot`, alertas de impacto cruzado, **chamadas diretas às APIs** e Busca Médica Híbrida |
+| **Testes End-to-End (E2E)** | Playwright | Jornadas reais em desktop e mobile, em **modo claro e modo escuro**: consulta pública (`public_selected`), convite para cadastro gratuito, cadastro/login/logout/reset (Better Auth), autodeclaração, busca `Ctrl+K`, doença → prescrição → medicamento, cópia, favoritos/histórico, ciclo editorial + rollback no `/admin` e Modo de Preenchimento 100% client-side (Zero PHI) |
+| **Acessibilidade e Contraste** | Playwright + auditoria WCAG AA | Contraste ≥ 4.5:1 em **ambos os temas (claro e escuro)**, navegação integral por teclado e ausência de flash de tema ao carregar |
 
 ---
 
-## 2. Casos de Teste Obrigatórios de Segurança (Chamadas Diretas às APIs e RLS)
+## 2. Testes Obrigatórios de Infraestrutura, Segurança e Banco (v1.3)
 
-1. **Acesso anônimo (`anon`):**
-   - Chamada direta à API/rota de uma doença `authenticated_only` ou em `draft`/`in_review` deve retornar `401/403/404` sem vazar dados.
-   - Consulta direta ao PostgREST do Supabase com chave `anon` não pode retornar rascunhos, `audit_logs`, `profiles`, `user_favorites` ou `user_history`.
-2. **Escalação de privilégio (`reader`):**
-   - Chamada HTTP direta a rotas/actions administrativas (`/admin`, `publish`, `createDisease`, `updateRole`) com sessão de `reader` deve falhar com `403 Forbidden`.
-   - Envio direto de `{ role: 'admin' }` no payload de atualização de perfil ou via PostgREST `UPDATE profiles` deve ser bloqueado tanto pelo Zod no servidor quanto pela trigger/RLS no PostgreSQL.
-3. **Separação de papéis editoriais (`editor` vs. `clinical_reviewer`):**
-   - Chamada direta ao método `publish()` ou `archive()` com sessão de `editor` deve retornar `403 Forbidden`.
-4. **Isolamento entre usuários (IDOR):**
-   - Usuário A tentando ler, alterar ou excluir `user_favorites`, `user_history` ou `profiles` do usuário B via chamada direta à API deve ser bloqueado.
+### 2.1 Autenticação e Sessões (Better Auth + Drizzle)
+- **Cadastro atômico (`signUp`):** confirmar criação simultânea de `auth.auth_users`, `auth.auth_accounts`, `public.profiles` (sempre iniciando com `role = 'reader'`) e `auth.auth_sessions`; forçar falha simulada na criação de `profiles` deve executar rollback completo sem deixar usuário órfão em `auth.auth_users`.
+- **Ciclo de sessão:** login emite cookie `HttpOnly`, `Secure` e `SameSite=Lax`; logout e revogação invalidam a sessão no PostgreSQL imediatamente; cookies adulterados ou expirados resultam em `ActorContext` anônimo (`anon`).
+- **Troca e recuperação de senha:** consumo único do token em `auth.auth_verifications` + atualização do hash + revogação das sessões anteriores ocorrem na mesma transação; reutilizar o mesmo token falha.
+- **Cabeçalhos de borda (Cloudflare Workers):** validar leitura de IP via `cf-connecting-ip` para auditoria/rate limit.
+
+### 2.2 Autorização por Perfil (RBAC)
+- Validar a matriz completa dos 5 perfis (`anon`, `reader`, `editor`, `clinical_reviewer`, `admin`):
+  - `anon`: acessa apenas conteúdos publicados `public_selected` (`is_demo_placeholder = false` em produção).
+  - `reader`: acessa conteúdos publicados e apenas seus próprios `profiles`, `user_favorites` e `user_history`; bloqueado em qualquer operação editorial/administrativa.
+  - `editor`: cria/edita rascunhos e submete para `in_review`, mas **falha com `403` ao tentar inserir em `content_versions` ou publicar (`published_version_id`)**.
+  - `clinical_reviewer`: revisa, aprova e publica (`INSERT` em `content_versions` + atualização de `published_version_id`), mas **falha com `403` ao tentar alterar `profiles.role`**.
+  - `admin`: gerencia papéis (com proteção contra rebaixamento do último `admin` ativo) e registra evento obrigatório em `audit_logs`.
+
+### 2.3 RLS e `default-deny` (PostgreSQL `FORCE ROW LEVEL SECURITY`)
+- Executar consultas diretas no Neon usando a role de runtime **`clinbase_app`** (`NOBYPASSRLS`):
+  - Sem executar `set_config('app.actor_role', ..., true)` / `set_config('app.actor_id', ..., true)` na transação, consultas a `profiles`, `user_favorites`, `user_history`, `audit_logs` e rascunhos devem retornar **zero linhas** (`default-deny`).
+  - Com `app.actor_role = 'anon'`, `SELECT` em `diseases`/`medications`/`prescription_templates`/`medical_document_guides` retorna exclusivamente registros publicados com `visibility = 'public_selected'`.
+
+### 2.4 Acesso Direto às APIs (Route Handlers e Server Actions)
+- Disparar chamadas HTTP diretas (sem passar pela interface) contra todos os endpoints clínicos, de perfil e administrativos simulando `anon`, `reader` e `editor`:
+  - `anon` chamando `/api/*` ou Server Action de item `authenticated_only`, `draft`, `in_review`, favoritos, histórico ou `/admin` → bloqueado (`401`/`403`/`404`) sem vazar payload.
+  - `reader` chamando rotas administrativas (`publish`, `createDisease`, `updateRole`, `resolveImpactAlert`) → `403 Forbidden`.
+  - `editor` chamando `publish()` ou `archive()` → `403 Forbidden`.
+
+### 2.5 IDOR e *Mass Assignment*
+- **IDOR:** Usuário A autenticado tentando ler, alterar ou excluir `user_favorites`, `user_history` ou `profiles` passando o `id`/`user_id` do Usuário B em chamadas diretas à API deve ser bloqueado tanto no serviço (`ActorContext`) quanto pelo RLS no PostgreSQL.
+- ***Mass Assignment*:** Enviar `{ role: 'admin' }`, `{ published_version_id: '...' }` ou campos não permitidos no body de atualização de perfil/rascunho deve ser rejeitado pela allow-list **Zod** no servidor; tentativa direta no banco via `clinbase_app` de alterar `profiles.role` deve ser bloqueada pela **trigger `BEFORE UPDATE ON profiles`** e pelas políticas RLS.
+
+### 2.6 Separação entre Schema `auth` e Schema `public`
+- Validar por teste automatizado de privilégios no PostgreSQL que:
+  - A role `clinbase_app` **não** possui permissão `SELECT`/`UPDATE`/`DELETE` em `auth.auth_accounts` (hashes de senha) nem `auth.auth_verifications`.
+  - A role `clinbase_auth` **não** possui permissão de escrita em tabelas clínicas (`diseases`, `medications`, `prescription_templates`, `content_versions`, `medical_document_guides`, `audit_logs`).
+  - Nenhuma variável/segredo do Cloudflare Worker (`wrangler.jsonc` / env runtime) contém `DIRECT_DATABASE_URL` ou credenciais de `clinbase_migrator`.
+
+### 2.7 Integridade das Transações
+- **Publicação atômica:** forçar falha intermediária durante `EditorialService.publish()` (ex.: erro simulado na reindexação de `search_documents`) deve reverter toda a transação — sem deixar `content_versions` órfã, `published_version_id` inconsistente nem `audit_logs` parcial.
+- **Exclusão/anonimização LGPD:** validar atomicidade na revogação de sessões, limpeza de `user_favorites`/`user_history` e anonimização em `profiles`/`auth_*` preservando integridade histórica clínica.
+
+### 2.8 Isolamento Concorrente do `ActorContext` com Hyperdrive
+- **Teste obrigatório antes de produção (Bloco 1.2.4 e homologação):** disparar dezenas de requisições **simultâneas** passando pelo **Cloudflare Hyperdrive (`caching.disabled = true`)** alternando usuários com papéis distintos (`anon`, `reader` A, `reader` B, `clinical_reviewer`):
+  - Comprovar que `withActorTransaction()` executa `set_config('app.actor_id', $1, true)` e `set_config('app.actor_role', $2, true)` sempre na **mesma transação** que as consultas protegidas.
+  - Comprovar **zero vazamento** de dados privados, favoritos, rascunhos ou contexto de sessão entre conexões reutilizadas pelo pooling transacional do Hyperdrive.
+  - Confirmar ausência de resultados em cache de um usuário sendo servidos a outro.
+
+### 2.9 Imutabilidade de `content_versions` e Proteção de `published_snapshot`
+- **Imutabilidade no banco (Etapa 1.2):** tentar executar `UPDATE` ou `DELETE` diretamente em `content_versions` (incluindo `published_snapshot`) usando `clinbase_app` deve falhar tanto por `REVOKE UPDATE, DELETE` quanto pela trigger `BEFORE UPDATE OR DELETE` (`RAISE EXCEPTION`). Mesmo teste em `audit_logs`.
+- **Proteção de `published_snapshot` (Etapas 1.3 e 1.4):**
+  - Editar rascunho de doença, medicamento, prescrição ou documento médico já publicado **não pode alterar** o conteúdo servido aos leitores até nova publicação formal.
+  - Cada snapshot preserva os **IDs das versões específicas** de medicamentos, apresentações, posologias, regras de receituário e referências vigentes no instante da publicação; atualizar um medicamento posteriormente **não altera retroativamente** snapshots já publicados de doenças ou prescrições.
+  - Restaurar `v1` a partir de `v2` carrega rascunho vinculado a `restored_from_version_id`, exige revisão e publicação formal, gera `v3` e mantém `v1` e `v2` intactas.
+
+### 2.10 Migrações e Compatibilidade entre Versões
+- **Migração do zero:** aplicar todo o histórico de migrações Drizzle + SQL via `DIRECT_DATABASE_URL` (`clinbase_migrator`) em um banco/branch limpo de teste e verificar criação de extensões, schemas, roles, triggers, constraints e políticas RLS.
+- **Compatibilidade Expand/Contract:** em mudanças de schema que alterem ou removam colunas, validar em homologação que a versão anterior da aplicação continua operando após a migração *Expand* (antes do deploy do novo Worker) e que o pipeline bloqueia deploy de aplicação dependente de migração não aplicada.
+- **Higiene de ambientes:** verificar que ambientes `dev` e `staging` contêm exclusivamente dados estruturais (18 especialidades) e registros fictícios (`is_demo_placeholder = true`), nunca cópias de produção.
 
 ---
 
 ## 3. Casos de Teste Específicos do Domínio Médico
 
-1. **Imutabilidade no PostgreSQL (Etapa 1.2):** Tentar executar `UPDATE` ou `DELETE` diretamente sobre `content_versions` (incluindo `published_snapshot`) deve falhar no banco de dados via trigger/permissões, independentemente da camada de aplicação.
-2. **Consistência de referências clínicas no `published_snapshot` (Etapas 1.3 e 1.4):** Verificar que cada snapshot de doença ou prescrição preserva os IDs das versões específicas de medicamentos, apresentações, posologias e referências vigentes no instante da publicação, e que publicar uma nova versão de um medicamento **não altera retroativamente** o snapshot já publicado de doenças ou prescrições. Editar rascunhos tampouco altera o que leitores visualizam até nova publicação formal.
-3. **Restauração (Rollback) segura (Etapa 1.3):** Restaurar `v1` quando o item está em `v2` deve carregar um rascunho ligado a `restored_from_version_id`, exigir revisão e publicação formal, gerar `v3` e preservar `v1` e `v2` intactas em `content_versions`.
-4. **Fluxo de impacto cruzado de medicamentos (Etapa 1.4):** Publicar alteração em um medicamento referenciado por doenças ou prescrições deve gerar automaticamente alertas rastreáveis em `editorial_impact_alerts` identificando cada item dependente e sua versão publicada pendente de revisão editorial; tentar excluir fisicamente o medicamento deve ser bloqueado (`ON DELETE RESTRICT`).
-4. **Rastreabilidade obrigatória:** Tentar publicar doença, medicamento ou prescrição sem fonte vinculada deve falhar no servidor.
-5. **Busca médica e siglas ambíguas:**
-   - Buscar `"hipertensao"` (sem acento) retorna `"Hipertensão Arterial"`.
-   - Buscar sigla ambígua (ex.: `"IRA"`) retorna **todas** as entidades cadastradas com aquele alias (ex.: *Injúria Renal Aguda* e *Insuficiência Respiratória Aguda*) com especialidade desambiguadora.
-   - Buscar por nome comercial categoriza em `Nomes comerciais` diferenciando claramente o nome comercial do princípio ativo correspondente.
-   - Buscar termo popular retorna a condição associada.
-   - Busca como `anon` nunca retorna conteúdos `authenticated_only` nem `draft`.
-6. **Fidelidade do botão Copiar:** Preservar integralmente medicamento, apresentação, concentração, dose por administração, diária, por peso, máxima, unidade, via, frequência, duração e quantidade.
-7. **Exibição estrita de SUS/Preços e bloqueio de placeholders:** SUS e preços só aparecem com dados reais/fontes válidas; `is_demo_placeholder = true` nunca é exposto em produção.
-8. **Requisitos de prescrição e dispensação (Etapas 1.4 e 1.6):** Validar que regras de receituário incluem tipo de receita, vias, retenção, validade, limite de quantidade e vigência normativa, e que modelos com `regulatory_superseded_at` no passado nunca são apresentados como vigentes.
-9. **Garantia Zero PHI no Modo de Preenchimento do Módulo 08 (Etapa 1.8):** Teste E2E/rede interceptando requisições HTTP durante o preenchimento de um rascunho de documento médico confirmando **zero envio de dados preenchidos pelo profissional ao servidor** e limpeza ao sair da página; validar ainda que documentos com `is_official_controlled_form = true` não expõem gerador informal de PDF substitutivo.
+1. **Fluxo de impacto cruzado de medicamentos (Etapa 1.4):** publicar alteração em um medicamento referenciado por doenças ou prescrições gera automaticamente alertas rastreáveis em `editorial_impact_alerts` identificando cada item dependente e sua `target_published_version_id`; exclusão física do medicamento é bloqueada (`ON DELETE RESTRICT`).
+2. **Rastreabilidade obrigatória:** tentar publicar doença, medicamento, prescrição ou guia de documento médico sem ao menos 1 fonte vinculada em `content_sources` falha no servidor.
+3. **Busca médica híbrida e siglas ambíguas (Etapa 1.7):**
+   - `"hipertensao"` (sem acento) retorna `"Hipertensão Arterial"`.
+   - Sigla ambígua (ex.: `"IRA"`) retorna **todas** as entidades cadastradas com aquele alias (ex.: *Injúria Renal Aguda* e *Insuficiência Respiratória Aguda*) com especialidade desambiguadora.
+   - Busca por nome comercial categoriza em `Nomes comerciais` diferenciando explicitamente o nome comercial do princípio ativo (DCB).
+   - Busca por termo popular retorna a condição associada; busca como `anon` nunca retorna `authenticated_only` nem `draft`.
+4. **Fidelidade do botão Copiar:** preservar integralmente medicamento, apresentação, concentração, dose por administração, diária, por peso, máxima, unidade, via, frequência, duração e quantidade.
+5. **Exibição estrita de SUS/Preços e bloqueio de placeholders:** SUS e preços só aparecem com dados reais/fontes válidas; `is_demo_placeholder = true` nunca é exposto em produção.
+6. **Requisitos de prescrição e dispensação (Etapas 1.4 e 1.6):** validar campos de `medication_dispensing_rules` (tipo de receituário, vias, retenção, validade, limite de quantidade, notificação e vigência normativa) e garantir que modelos com `regulatory_superseded_at` expirada nunca sejam exibidos como vigentes.
+7. **Garantia Zero PHI no Modo de Preenchimento do Módulo 08 (Etapa 1.8):** teste E2E interceptando a rede durante o preenchimento de um rascunho de documento médico confirma **zero requisições de envio de dados de pacientes ao servidor** e limpeza ao sair da página; documentos com `is_official_controlled_form = true` não expõem gerador informal de PDF substitutivo.
+
+---
+
+## 4. Regra de Execução em Cada Etapa `[Fundador]`
+
+Antes de encerrar qualquer etapa ou bloco do roadmap:
+1. Executar `typecheck` + `lint` + testes unitários/integração aplicáveis (e testes em `opennextjs-cloudflare preview` quando houver mudança de runtime/banco).
+2. Verificar manualmente os fluxos afetados (desktop e mobile, temas claro e escuro).
+3. Documentar arquivos alterados, resultados dos testes e distinção clara entre **implementado**, **simulado** e **planejado**.

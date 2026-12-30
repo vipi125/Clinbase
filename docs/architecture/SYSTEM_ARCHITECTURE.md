@@ -1,274 +1,204 @@
 # Arquitetura de Sistema — CLINBASE
 
-**Versão:** 1.2.1 (Revisão de Escopo — Urologia, Regras de Receituário e Módulo 08)  
-**Status:** Etapa 1.1 concluída; revisão documental de escopo consolidada antes do início da Etapa 1.2  
+**Versão:** 1.3 (Arquitetura de Referência — Cloudflare Workers + Hyperdrive + Neon PostgreSQL + Better Auth)  
+**Status:** Consolidada no Bloco 1.2.0 — aguardando aprovação para iniciar o Bloco 1.2.1  
 
 ---
 
-## 1. Diagnóstico do Ambiente Atual
+## 1. Diagnóstico do Ambiente e Estado Atual
 
-Na inspeção do ambiente local realizada em `2026-12-26`:
-- **Workspace definitivo confirmado:** `C:\Users\Fernando\.gemini\antigravity\scratch\clinbase` (todos os 15 arquivos em `/docs` preservados; projeto greenfield, sem código de aplicação criado ainda).
-- **Pré-requisitos locais (instalação manual pelo fundador antes da Etapa 1.1):** Apenas **Node.js (LTS)** é necessário para iniciar a Etapa 1.1 e visualizar a interface localmente (Git local não é obrigatório para iniciar a Etapa 1.1). A partir da Etapa 1.2 será necessário um projeto no Supabase.
-- **Recomendação de caminho definitivo antes do `npm install`:** Mover a pasta `clinbase` para fora do diretório temporário `scratch` — recomendação: `C:\Projetos\clinbase` (caminho curto, sem espaços ou acentos, ideal para `node_modules` no Windows).
+- **Workspace definitivo:** `C:\Projetos\clinbase` (repositório oficial: `https://github.com/vipi125/Clinbase`, branch `main`).
+- **Estado do código:** Etapa 1.1 concluída e refinada editorialmente (Next.js 15 + React 19 + TypeScript `strict` + Tailwind CSS 4 + `next-themes` + Vitest, 30 rotas pré-renderizadas).
+- **Estado da infraestrutura externa nesta etapa:** Nenhum projeto Neon, conta externa ou banco foi criado; nenhuma dependência de banco/auth/deploy foi instalada ainda.
 
 ---
 
 ## 2. Princípios Arquiteturais `[Fundador]` + `[Proposta Técnica]`
 
-1. **Baixo custo inicial sem comprometer segurança ou crescimento:** Começar enxuto, evitando serviços redundantes, mas mantendo fronteiras técnicas limpas e backups reais em produção.
-2. **Independência entre conteúdo e interface:** Todo conhecimento clínico reside no PostgreSQL e é servido exclusivamente via camada de domínio/serviços (`src/domain` e `src/services`), nunca acoplado a componentes React.
-3. **Integridade de versões clínicas (`published_snapshot`):** Leitores sempre visualizam um estado coerente e imutável publicado; rascunhos em edição nunca contaminam o conteúdo em produção.
-4. **Defesa em profundidade real (nunca confiar apenas na UI):** Nenhuma operação é considerada segura apenas porque um botão ou rota não aparece na interface; validação obrigatória via `ActorContext` no servidor + **Row Level Security (RLS)** no Supabase.
-5. **Extensibilidade sem reconstrução:** Especialidades dinâmicas, mecanismo de busca encapsulado (`SearchProvider`) e tabelas preparadas para SUS oficial, preços regionais e futuro monitoramento assistido por IA.
+1. **Cloudflare Workers + PostgreSQL externo como arquitetura de referência:** combinar entrega rápida em borda com todo o poder relacional, textual e de integridade do PostgreSQL (sem substituir PostgreSQL por D1).
+2. **Baixo custo inicial sem comprometer segurança ou crescimento:** começar enxuto usando planos iniciais apenas em ambientes não-produtivos, com transição obrigatória para planos pagos e backups reais antes da produção.
+3. **Independência entre conteúdo e interface:** todo conhecimento clínico reside no PostgreSQL e é acessado exclusivamente via `src/domain` e `src/services`.
+4. **Integridade de versões clínicas (`published_snapshot`):** leitores visualizam apenas estados congelados e revisados; edições em andamento nunca contaminam o conteúdo no ar.
+5. **Defesa em profundidade real e honesta:** `ActorContext` (servidor) + Zod (allow-list) + transações com `set_config(..., true)` + `FORCE ROW LEVEL SECURITY` no PostgreSQL — reconhecendo explicitamente o papel e os limites de cada camada.
 
 ---
 
-## 3. Stack Técnica Confirmada (v1.2) `[Fundador]` + `[Proposta Técnica]`
+## 3. Stack Técnica Aprovada (v1.3) `[Fundador]`
 
-> **Regra de governança tecnológica `[Fundador]`:** Nenhuma tecnologia abaixo será trocada sem apresentação prévia de justificativa técnica, comparativo de vantagens/desvantagens e impacto nos custos.
+> **Regra de governança tecnológica `[Fundador]`:** Nenhuma tecnologia abaixo será trocada sem justificativa formal, comparativo de vantagens/desvantagens e análise de impacto em custos.
 
-- **Aplicação Web e Backend:** **Next.js (App Router) + React + TypeScript (`strict`) + Tailwind CSS + shadcn/ui (Radix UI) + `next-themes`** (tema claro/escuro/sistema sem flash visual — custo zero).
-- **Banco de Dados, Auth e Storage:** **PostgreSQL gerenciado via Supabase** + **Supabase Auth** + **Supabase Storage** + **Supavisor (Connection Pooler — Transaction Mode, porta 6543)** nativo do Supabase para estabilidade em ambiente serverless (conexão direta usada apenas nas migrações CLI).
-- **ORM e Migrações:** **Drizzle ORM + Migrações SQL explícitas** (permite usar `immutable_unaccent`, `tsvector`, `pg_trgm`, constraints `CHECK`, políticas RLS e CTEs recursivas sem atrito).
-- **Busca Global (MVP):** **PostgreSQL Híbrido** (`portuguese` + `simple` + `immutable_unaccent` + `exact_aliases` GIN + `pg_trgm`) encapsulado atrás da interface `SearchProvider`.
-- **Painel Administrativo:** Próprio em `/admin`, construído dentro do mesmo monólito modular e protegido por `ActorContext` + RBAC.
+| Camada | Tecnologia Aprovada (v1.3) | Observação Arquitetural |
+| --- | --- | --- |
+| **Aplicação Web & Servidor** | **Next.js 15 (App Router) + React 19 + TypeScript (`strict`) + Tailwind CSS 4 + `next-themes`** | Preserva `next build` autêntico e portabilidade total |
+| **Hospedagem & Runtime** | **Cloudflare Workers** via **`@opennextjs/cloudflare` (OpenNext)** | Flag `nodejs_compat`, `observability.enabled = true`, `observability.traces.enabled = true`, placement próximo a `aws-sa-east-1` |
+| **Banco de Dados** | **Neon PostgreSQL — região São Paulo (`aws-sa-east-1`)** | Residência de dados no Brasil; extensões `pgcrypto`, `unaccent`, `pg_trgm`, futuro `pgvector` |
+| **Conexão Edge → Banco** | **Cloudflare Hyperdrive** (`caching.disabled = true` no binding principal) | Transaction pooling seguro para RLS; nunca usar cache padrão de 60s em rotas com contexto de usuário |
+| **ORM & Driver** | **Drizzle ORM (`drizzle-orm/node-postgres` + `pg`)** | Cliente instanciado por requisição (nunca singleton global no Worker) |
+| **Migrações SQL** | **Drizzle Kit + SQL explícito** via `DIRECT_DATABASE_URL` | Fora do Worker e fora do Hyperdrive; executadas pela role privilegiada `clinbase_migrator` |
+| **Autenticação** | **Better Auth + Drizzle Adapter** (no próprio Neon PostgreSQL) | Tabelas e privilégios separados das tabelas clínicas; cookies `HttpOnly`; header `cf-connecting-ip`; e-mail transacional via Resend (ou equivalente) |
+| **Armazenamento (Fase 2+)** | **Cloudflare R2** | S3-compatível, zero taxa de egress |
+| **Repositório e CI/CD** | **GitHub (`vipi125/Clinbase`)** + GitHub Actions + Cloudflare Workers Builds | Migrações aprovadas manualmente antes de deploy de produção |
 
 ---
 
-## 4. Diagrama de Arquitetura de Alto Nível
+## 4. Diagrama da Infraestrutura de Referência (v1.3)
 
 ```mermaid
 flowchart TB
-    subgraph Client["Navegador (Desktop / Tablet / Celular — Claro & Escuro)"]
-        PublicUI["Consulta Pública (public_selected)"]
-        AuthUI["Área Autenticada (Favoritos, Histórico, Perfil)"]
-        AdminUI["Painel Editorial /admin"]
+    Dev["GitHub (vipi125/Clinbase)"]
+    Dev -->|"git push (PR / staging / main)"| CFBuilds["Cloudflare Workers Builds"]
+    Dev -->|"Migrações DDL (Aprovação manual em prod)"| NeonDirect
+
+    subgraph Edge["Cloudflare (Workers + Placement próximo a sa-east-1)"]
+        CFBuilds --> Worker["Cloudflare Worker\n(Next.js 15 + React 19 via @opennextjs/cloudflare\nnodejs_compat + Logs & Traces)"]
+        Worker -->|"Auth: Better Auth (transações próprias)"| HDAuth["Hyperdrive Auth / Runtime\n(caching.disabled = true)"]
+        Worker -->|"Clínico: ActorContext + withActorTransaction()"| HDMain["Hyperdrive Principal\n(caching.disabled = true — role: clinbase_app)"]
+        Worker -. "Fase 2+" .-> R2["Cloudflare R2\n(Anexos/Imagens + Backups pg_dump)"]
     end
 
-    subgraph Server["Camada de Aplicação (Next.js Server)"]
-        AuthGuard["Validação de Sessão Supabase Auth -> ActorContext"]
-        Services["Camada de Serviços (src/services) — RBAC & Zod"]
-        EditorialSvc["Motor Editorial (published_snapshot + Rollback + Impacto Cruzado)"]
-        SearchSvc["SearchProvider (Busca Médica Híbrida)"]
+    subgraph Mail["E-mail Transacional"]
+        Worker -->|"Confirmação / Reset de senha"| Resend["Resend (ou SMTP/API)"]
     end
 
-    subgraph Data["Supabase (PostgreSQL + Auth + Storage + Supavisor)"]
-        Auth["Supabase Auth (JWT / Cookies HttpOnly)"]
-        Pooler["Supavisor Transaction Pooler (porta 6543)"]
-        PG[("PostgreSQL + RLS\n(Tabelas Normalizadas + content_versions.published_snapshot + search_documents)")]
-        Storage["Supabase Storage"]
+    subgraph Neon["Neon PostgreSQL — aws-sa-east-1 (São Paulo)"]
+        HDAuth --> NeonProd
+        HDMain -->|"BEGIN -> set_config(..., true) -> RLS -> COMMIT"| NeonProd[("Ambiente Produção (Isolado)\nSchema auth (Better Auth) | Schema public (Clínico)\nTriggers + FORCE RLS + JSONB + FTS")]
+        NeonDirect["DIRECT_DATABASE_URL (Não-poolado)\nRole: clinbase_migrator (Owner)"] --> NeonProd
+        NeonStg[("Ambiente Homologação (Independente)\nApenas dados estruturais/fictícios")]
+        NeonDev[("Ambiente Dev Local (Independente)\nApenas dados estruturais/fictícios")]
     end
-
-    subgraph Future["Fases Futuras (Desacopladas)"]
-        GovJobs["Fase 2: Pipelines Oficiais (RENAME/CONITEC/ANVISA/CMED)"]
-        EconAPI["Fase 3: Provedor Autorizado de Preços Regionais"]
-        AIReview["Fase 4: IA Copiloto (Apenas Sugestões na Fila de Revisão)"]
-    end
-
-    PublicUI --> AuthGuard
-    AuthUI --> AuthGuard
-    AdminUI --> AuthGuard
-    AuthGuard --> Auth
-    AuthGuard --> Services
-    Services --> EditorialSvc
-    Services --> SearchSvc
-    Services --> Pooler
-    EditorialSvc --> Pooler
-    SearchSvc --> Pooler
-    Pooler --> PG
-    Services --> Storage
-
-    GovJobs -.-> EditorialSvc
-    EconAPI -.-> PG
-    AIReview -. "nunca publica direto" .-> EditorialSvc
 ```
 
 ---
 
-## 5. Versionamento Clínico, `published_snapshot` e Vínculos Cruzados
+## 5. Hyperdrive, Pooling Transacional e Transações com `ActorContext`
 
-### 5.1 Estratégia de Snapshot Imutável (`published_snapshot`)
-Para manter o MVP enxuto **e** garantir integridade absoluta do conteúdo clínico estruturado:
-- As tabelas normalizadas (`diseases`, `disease_sections`, `therapeutic_lines`, `medications`, `medication_presentations`, `medication_dosages`, `medication_interactions`, `prescription_templates`, `prescription_items`, `medication_sus_status`, `content_sources`) representam o **espaço de trabalho editorial (rascunho estruturado)** e mantêm integridade referencial rigorosa para buscas, relacionamentos e validações.
-- No instante da publicação formal (`clinical_reviewer` ou `admin`), o serviço `EditorialService.publish()` executa uma **transação atômica** que:
-  1. Valida pré-requisitos obrigatórios (≥ 1 fonte identificável em `content_sources`, data, revisão humana, campos posológicos válidos).
-  2. Monta um **JSON estruturado imutável (`published_snapshot`)** versionado por `snapshot_schema_version`, contendo o estado completo e coerente da entidade naquele instante:
-     - **Doença:** metadados + especialidade + hierarquia + todas as `disease_sections` ordenadas + `therapeutic_lines` (com resumo dos medicamentos vinculados) + prescrições relacionadas (resumo + IDs) + todas as referências resolvidas (título, instituição, ano, URL, detalhe da citação).
-     - **Medicamento:** ficha completa + todas as `medication_presentations` + todas as `medication_dosages` (com ajustes renal/hepático, gestação/lactação e monitoramento) + `medication_interactions` + **`medication_dispensing_rules` (requisitos de prescrição e dispensação com vigência regulatória)** + enquadramento SUS validado (se houver) + todas as referências resolvidas.
-     - **Prescrição:** cabeçalho/contexto/população + todos os `prescription_items` completos (com nome, apresentação, concentração, doses por administração/diária/peso/máxima, via, frequência, duração, quantidade, orientações e ID/versão do medicamento referenciado) + referências resolvidas.
-     - **Documento Médico (Módulo 08):** guia completo do Modo de Aprendizagem + definição estruturada de `medical_document_fields` + versão oficial vigente (`official_template_version`, `regulatory_effective_from`, `official_template_url`) + travas regulatórias (`is_official_controlled_form`, `mandatory_safety_notice`) + referências resolvidas.
-  3. Grava novo registro em `content_versions` (`UNIQUE (entity_type, entity_id, version_number)`), atualiza `published_version_id`, limpa `has_unpublished_changes = false`, reindexa `search_documents` e registra em `audit_logs`.
-- **Leitura pública/clínica:** Páginas clínicas renderizam **exclusivamente** a partir do `published_snapshot` apontado por `published_version_id`. Assim, editar um rascunho no `/admin` **nunca** altera nem derruba o conteúdo publicado no ar.
+### 5.1 Comportamento do Pooling Transacional no Hyperdrive
+- O Cloudflare Hyperdrive opera em **modo de pooling transacional** (*transaction pooling*): cada transação SQL pode reutilizar uma conexão física TCP já aberta no pool do Hyperdrive e devolvê-la imediatamente ao pool após `COMMIT` ou `ROLLBACK`.
+- **Consequências obrigatórias no código:**
+  1. **Zero singletons globais no Worker:** em `workerd`, sockets não sobrevivem entre requisições; cada requisição cria sua instância `pg.Client` conectada a `env.HYPERDRIVE.connectionString` e chama `client.end()` em bloco `finally`.
+  2. **Proibição de estado de sessão global:** é proibido executar `SET` sem `LOCAL`, criar tabelas temporárias de sessão, usar `LISTEN/NOTIFY` ou depender de *prepared statements* nomeados entre transações.
+  3. **Cache desabilitado no binding principal (`caching.disabled = true`):** o cache padrão de `SELECT` do Hyperdrive (até 60s) baseia-se no texto SQL e ignora variáveis de sessão `set_config`; mantê-lo ativo junto com RLS poderia servir dados de um usuário para outro. Portanto, o binding principal nasce com **`caching.disabled = true`**. Otimizações de cache público serão feitas exclusivamente na camada HTTP/CDN em rotas explicitamente públicas (`public_selected`) sem dados pessoais.
 
-### 5.2 Tratamento de Vínculos Cruzados (Quando um Medicamento Referenciado Muda)
-Um medicamento (`medication_id`) pode ser referenciado por dezenas de doenças (`therapeutic_line_medications`) e prescrições (`prescription_items`). Para equilibrar **segurança atualizada** com **integridade histórica**:
-1. **Navegação ao vivo para a ficha farmacológica:** Ao clicar em um medicamento dentro de uma doença ou prescrição, o usuário sempre abre a **última versão publicada** da ficha farmacológica daquele `medication_id` (garantindo que contraindicações, alertas da ANVISA ou ajustes renais recém-revisados estejam sempre visíveis).
-2. **Integridade histórica preservada:** O `published_snapshot` da doença/prescrição guarda `medication_id`, `medication_version_at_publish` e os dados exatos da prescrição/item válidos no momento em que aquela doença/prescrição foi aprovada.
-3. **Detecção automática de impacto editorial (Alerta Cruzado):** Sempre que um medicamento sofre nova publicação (ex.: mudança de dose máxima, contraindicação, retirada de apresentação ou alteração de SUS), o `EditorialService` consulta todas as `therapeutic_line_medications` e `prescription_items` ligadas àquele `medication_id` e cria automaticamente **alertas de revisão de impacto** (`editorial_impact_alerts` ou flag de pendência na fila do `/admin`), indicando aos revisores quais doenças e prescrições dependem daquele fármaco e precisam ser conferidas.
-4. **Proteção referencial:** Medicamentos referenciados por linhas terapêuticas ou prescrições publicadas **não podem ser excluídos fisicamente** (`ON DELETE RESTRICT`); devem ser arquivados (`archived`) após revisão dos itens dependentes.
-
-### 5.3 Restauração de Versão Anterior (Rollback Controlado)
-- Restaurar uma versão anterior `vK` **nunca sobrescreve** `vK` nem apaga versões posteriores (`vK+1 ... vN`).
-- O fluxo obrigatório é:
-  1. Um `editor`, `clinical_reviewer` ou `admin` seleciona `vK` e aciona **"Carregar versão para rascunho de restauração"**.
-  2. O sistema popula o rascunho estruturado com os dados de `vK` (validando se todos os `medication_id` e `source_id` ainda existem ou sinalizando itens arquivados), marca `restored_from_version_id = vK.id` e mantém `vN` intacta no ar.
-  3. O rascunho restaurado passa obrigatoriamente por **revisão clínica (`in_review`)**, justificativa (`change_summary`) e **publicação formal** por `clinical_reviewer` ou `admin`, gerando uma nova versão imutável **`vN+1`**.
+### 5.2 Execução Atômica do `ActorContext` + RLS (`withActorTransaction`)
+Toda consulta ou escrita nas tabelas clínicas executa obrigatoriamente dentro de `withActorTransaction(actor, fn)`:
+1. Abre transação explícita (`BEGIN`) na instância `pg.Client` da requisição.
+2. Injeta o contexto do ator **exclusivamente para aquela transação**, usando `set_config` com o **terceiro parâmetro igual a `true`** (equivalente a `SET LOCAL`):
+   ```sql
+   SELECT set_config('app.actor_id', $1, true);
+   SELECT set_config('app.actor_role', $2, true);
+   ```
+3. Executa todas as consultas/mutações Drizzle usando o mesmo handle transacional `tx`.
+4. Executa `COMMIT` (ou `ROLLBACK` em caso de erro), momento em que o PostgreSQL limpa automaticamente `app.actor_id` e `app.actor_role` antes que a conexão retorne ao pool do Hyperdrive.
+- **Validação obrigatória antes da produção:** esta estratégia será validada com **testes reais contra Neon + Hyperdrive** (Bloco 1.2.4 e homologação), incluindo requisições concorrentes de dois usuários distintos comprovando isolamento total e ausência de vazamento de contexto no pool.
 
 ---
 
-## 6. Segurança, `ActorContext`, RLS e Proteção de APIs
+## 6. Segurança, Autenticação (Better Auth), `ActorContext` e Limites do RLS
 
-> **Regra fundamental `[Fundador]`:** Nenhuma operação é considerada segura apenas porque a interface (UI) oculta o botão ou redireciona a rota. Toda garantia de segurança deve operar no servidor e no banco de dados.
+> **Regra fundamental `[Fundador]`:** Nenhuma operação é considerada segura apenas porque a interface (UI) oculta um botão ou rota.
 
-### 6.1 Obtenção e Validação do `ActorContext` (Servidor)
-1. Toda Server Action, Route Handler (`/api/*`) e função de leitura/escrita em `src/services` recebe um objeto **`ActorContext`** construído **exclusivamente no servidor** via `getActorContext()`:
-   - Lê e valida o token de sessão nos cookies `HttpOnly` usando `supabase.auth.getUser()` (nunca `getSession()` isoladamente, pois `getUser()` revalida a autenticidade do JWT junto ao servidor de autenticação do Supabase).
-   - Se não houver sessão válida, retorna `{ kind: 'anonymous', userId: null, role: 'anon' }`.
-   - Se autenticado, consulta a tabela `profiles` no PostgreSQL (fonte única da verdade para `role`) e retorna `{ kind: 'authenticated', userId, role, isActive }`.
-2. **Proibição absoluta:** `role`, `userId` ou flags administrativas **jamais** são lidos de `req.body`, query strings, headers customizados do cliente ou claims mutáveis de `user_metadata`.
+### 6.1 Separação entre Better Auth e Tabelas Clínicas
+- **Isolamento estrutural:** as tabelas do Better Auth (`auth_users`, `auth_sessions`, `auth_accounts`, `auth_verifications` em schema dedicado `auth` ou agrupamento isolado com privilégios específicos) são separadas das tabelas clínicas (`diseases`, `medications`, `prescription_templates`, `content_versions`, `medical_document_guides`, etc.) e dos dados de perfil/produtividade (`profiles`, `user_favorites`, `user_history`).
+- **Operações do Better Auth que exigem transação própria (atômica):**
+  1. **Cadastro (`signUp`):** inserção em `auth_users` + `auth_accounts` + criação inicial do registro correspondente em `profiles` (com `role = 'reader'` fixo) + emissão da sessão em `auth_sessions`. Falha em qualquer passo reverte toda a operação.
+  2. **Login e rotação/revogação de sessão (`signIn`, `signOut`, `revokeOtherSessions`):** criação ou invalidação consistente em `auth_sessions`.
+  3. **Recuperação e alteração de senha (`resetPassword`, `changePassword`):** consumo único do token em `auth_verifications` + atualização do hash de credencial + revogação das sessões ativas anteriores na mesma transação.
+  4. **Exclusão de conta (LGPD):** revogação de todas as sessões + remoção de `user_favorites` e `user_history` + remoção/anonimização dos dados pessoais em `profiles` e `auth_*`.
 
-### 6.2 Proteção das Operações Administrativas
-- **Camada 1 (Guard de entrada):** Layout `/admin` e middleware verificam `ActorContext` antes de renderizar páginas administrativas.
-- **Camada 2 (Autorização na camada de serviço):** Cada método em `src/services/admin/*` exige explicitamente o conjunto mínimo de papéis permitidos (ex.: `requireRole(actor, ['clinical_reviewer', 'admin'])` para `publish()` e `archive()`; `requireRole(actor, ['admin'])` para alteração de papéis).
-- **Camada 3 (Validação de payload):** Todos os inputs passam por esquemas **Zod** estritos no servidor com listas explícitas de campos permitidos (*allow-list*), impedindo *mass assignment* (ex.: um usuário enviar `{ role: 'admin' }` na atualização do próprio perfil).
-- **Camada 4 (Auditoria):** Toda mutação administrativa e alteração de papel registra `actor_id`, `action`, `entity_type`, `entity_id`, `metadata` e timestamp em `audit_logs` (append-only).
+### 6.2 Obtenção e Validação do `ActorContext`
+1. Construído **exclusivamente no servidor** via `getActorContext(requestHeaders)`:
+   - Valida o cookie de sessão (`HttpOnly`, `Secure`, `SameSite=Lax`) consultando `auth_sessions` / `auth_users` via Better Auth no PostgreSQL.
+   - Se não autenticado ou sessão expirada/revogada → `{ kind: 'anonymous', actorId: null, role: 'anon' }`.
+   - Se autenticado → lê `profiles.role` diretamente do PostgreSQL e retorna `{ kind: 'authenticated', actorId, role }`.
+2. `role` e `actorId` **jamais** são lidos de body, query params, headers do cliente ou cookies não verificados.
+3. A configuração do Better Auth no Cloudflare Workers usa `cf-connecting-ip` para auditoria/rate limit e segredos armazenados exclusivamente como **Wrangler/Cloudflare Secrets**.
 
-### 6.3 Prevenção de Alteração Indevida de Papéis e Permissões
-- **No banco (RLS + Trigger):**
-  - Política `UPDATE` em `profiles` permite que um usuário edite apenas o próprio registro (`auth.uid() = id`) **E** uma trigger `BEFORE UPDATE ON profiles` bloqueia qualquer alteração na coluna `role` caso o executor não seja um administrador autorizado (ou exige que a alteração de `role` ocorra exclusivamente via serviço administrativo auditado).
-  - Apenas usuários com papel `admin` podem alterar o `role` de outro usuário, com proteção adicional impedindo que o último `admin` ativo rebaixe a si mesmo (evitando lockout).
-- **Separando Drizzle (Servidor) de PostgREST (API pública do Supabase):**
-  - Como o Drizzle conecta ao PostgreSQL com credencial de servidor (que bypassa RLS por padrão), **nenhum componente de UI chama Drizzle diretamente** — todo acesso passa por `src/services` com `ActorContext` obrigatório.
-  - Em paralelo, as políticas **RLS do Supabase** permanecem habilitadas e rigorosamente configuradas em **todas as tabelas** do schema `public`, garantindo que chamadas diretas à API REST do Supabase (`https://<projeto>.supabase.co/rest/v1/...` usando a chave `anon` ou o JWT de um usuário `reader`) recebam bloqueio total para rascunhos, tabelas editoriais, `audit_logs` e dados de terceiros.
+### 6.3 Separação de Credenciais (Zero Credencial Administrativa no Worker)
+- **`clinbase_migrator` (`DIRECT_DATABASE_URL`):** owner do banco, usada **apenas** no CLI local de desenvolvimento ou no pipeline CI/CD de migrações. **Proibido** configurar `DIRECT_DATABASE_URL` ou credenciais de `clinbase_migrator` no Cloudflare Worker.
+- **`clinbase_app` (Hyperdrive principal):** role de runtime **sem `SUPERUSER`, sem `BYPASSRLS`, sem `CREATEROLE` e sem privilégios `UPDATE`/`DELETE` em `content_versions` e `audit_logs`**.
+- **`clinbase_auth` (opcional/recomendado se isolado em binding próprio ou privilégios granulares sobre `auth.*`):** restringe manipulação de credenciais/tokens de sessão ao módulo de autenticação, sem acesso de escrita em tabelas clínicas.
 
-### 6.4 Proteção dos Dados dos Usuários (LGPD) e Garantia Zero PHI no Modo de Preenchimento
-- **Zero dados de pacientes (PHI) no servidor:** Nem o núcleo clínico nem o **Módulo 08 (Documentos Médicos)** enviam ou armazenam dados identificáveis de pacientes no backend.
-- **Arquitetura do Modo de Preenchimento (100% client-side):** Quando o profissional preenche um rascunho de documento (atestado, LME, relatório médico para demanda judicial, etc.), todos os campos informados ficam exclusivamente em estado efêmero na memória do navegador para pré-visualização, cópia ou impressão local — zero requisições de gravação (`POST`/`PUT`) contendo dados de pacientes, com limpeza automática ao sair da página e aviso explícito de privacidade.
-- Dados pessoais do usuário (nome, e-mail, categoria autodeclarada, UF/município, favoritos, histórico) isolados por `user_id = auth.uid()` tanto no RLS quanto nos serviços.
-- Sessões protegidas com cookies `HttpOnly`, `Secure` e `SameSite=Lax`, TLS obrigatório em trânsito e criptografia em repouso gerenciada pelo Supabase.
-- Sanitização estrita na renderização de Markdown (`rehype-sanitize`), cabeçalhos HTTP de segurança (CSP, `X-Content-Type-Options`, `Referrer-Policy`) e rate limiting nas rotas de autenticação e busca.
+### 6.4 Limites Reais das Garantias de RLS e da Role de Runtime (Transparência Técnica)
+É fundamental documentar com honestidade o que o RLS com `clinbase_app` **garante** e o que ele **não substitui**:
+- **O que o RLS + `clinbase_app` GARANTE:**
+  - Protege contra bugs de consulta na camada de serviços (ex.: esquecer um filtro `WHERE user_id = ...` ou `WHERE visibility = 'public_selected'`).
+  - Garante que uma conexão `clinbase_app` sem `set_config` válido **falhe fechada (default-deny)**, retornando zero registros privados/rascunhos.
+  - Impede que a role de runtime execute `UPDATE`/`DELETE` em `content_versions` e `audit_logs` ou altere `profiles.role` indevidamente.
+- **Limites que o RLS NÃO resolve sozinho:**
+  - Como o servidor Next.js/Worker é a camada confiável que executa `set_config('app.actor_role', ...)`, **um bug na própria função `getActorContext()`** (que atribuísse erroneamente `role = 'admin'`) faria o PostgreSQL aceitar esse papel dentro daquela transação.
+  - Um comprometimento total do código do Worker ou do segredo de sessão do Better Auth permitiria forjar chamadas pela camada de aplicação.
+  - Portanto, a segurança real depende da **combinação**: validação estrita de `getActorContext()` + esquemas Zod allow-list + RBAC nos serviços + `withActorTransaction()` com RLS + testes automatizados negativos em chamadas diretas às APIs.
 
-### 6.5 Como Serão Testados Acessos Não Autorizados
-Na suíte automatizada de testes (ver [TEST_STRATEGY.md](../testing/TEST_STRATEGY.md)):
-- Testes de integração disparando **chamadas HTTP diretas** contra `/api/*`, Server Actions e endpoints REST do Supabase simulando 4 perfis: `anon`, `reader`, `editor` e `clinical_reviewer`.
-- Cenários obrigatórios: `anon` tentando ler `authenticated_only` ou `draft`; `reader` tentando criar/editar/publicar conteúdo; `editor` tentando publicar sem ser revisor; `reader` tentando alterar seu próprio `profiles.role` para `admin` via payload direto ou PostgREST; usuário A tentando ler ou apagar favoritos/histórico do usuário B.
-
----
-
-## 7. Arquitetura da Busca Médica Global (Híbrida e Extensível)
-
-### 7.1 Estratégia Técnica no PostgreSQL (MVP)
-- **Função auxiliar `immutable_unaccent(text)`:** Criada via migração SQL para permitir indexação performática sem erro do PostgreSQL.
-- **Tabela derivada `search_documents`** atualizada transacionalmente na publicação de qualquer entidade, contendo:
-  - `exact_aliases` (`text[]`, normalizados em minúsculas sem acento, índice `GIN`) — armazena siglas (`ic`, `ira`, `iam`, `bav`, `has`, `dpoc`), códigos CID-10 e correspondências exatas prioritárias.
-  - `popular_terms` (`text[]`) — termos populares e leigos úteis (ex.: `"pressão alta"`, `"açúcar no sangue"`, `"dor no peito"` conforme curadoria).
-  - `active_ingredient_name` (`text`) e `brand_names` (`text[]`) — **separados estruturalmente** para diferenciar princípio ativo de nome comercial nos resultados.
-  - `search_vector_pt` (`tsvector` com `immutable_unaccent` + dicionário `portuguese`) — para títulos clínicos e corpo textual.
-  - `search_vector_simple` (`tsvector` com `immutable_unaccent` + dicionário `simple`, sem stemming) — preserva integridade de nomes comerciais, DCB e termos farmacológicos.
-  - Índices `GIN (title gin_trgm_ops)` e `GIN (active_ingredient_name gin_trgm_ops)` para tolerância a erros de digitação.
-
-### 7.2 Regras de Ranqueamento, Categorias e Siglas Ambíguas
-1. **Prioridade 1 (Peso Máximo):** Correspondência exata em `exact_aliases`, título exato, princípio ativo exato ou nome comercial exato.
-2. **Prioridade 2:** Prefixo / match em `search_vector_simple` (DCB / nomes comerciais / siglas) e `popular_terms`.
-3. **Prioridade 3:** Relevância `ts_rank` em `search_vector_pt` (título > sinônimos > corpo).
-4. **Prioridade 4:** Similaridade por trigramas (`pg_trgm`) para corrigir erros de digitação.
-5. **Suporte explícito a siglas ambíguas:** O índice **não impõe unicidade** sobre `exact_aliases`. Se `ira` pertence tanto a *Injúria Renal Aguda (Clínica Médica)* quanto a *Insuficiência Respiratória Aguda (Emergência)*, **ambos** retornam no topo com desambiguação clara (especialidade + subtítulo).
-6. **Agrupamento em 6 categorias na resposta:**
-   - `Doenças`
-   - `Medicamentos`
-   - `Princípios ativos` *(diferenciando explicitamente a substância/DCB)*
-   - `Nomes comerciais` *(exibindo: "Nome Comercial → Princípio Ativo")*
-   - `Protocolos`
-   - `Prescrições`
-7. **Filtro de visibilidade embutido:** Para `anon`, a consulta filtra obrigatoriamente `visibility = 'public_selected'` (ou retorna marcação controlada conforme regra de UX sem vazar texto restrito); para usuários autenticados, busca sobre todos os conteúdos publicados.
-8. **Expansão futura sem reconstrução:** Toda a UI consome exclusivamente a interface `SearchProvider` (`src/services/search/provider.ts`). No futuro (Fase 4), poderemos adicionar busca vetorial (`pgvector`) ou trocar o backend por Meilisearch/Typesense mantendo o mesmo contrato de resposta.
+### 6.5 Proteção de Dados dos Usuários e Garantia Zero PHI
+- **Zero dados de pacientes (PHI) no servidor:** nem o núcleo clínico nem o **Módulo 08 (Documentos Médicos)** enviam ou armazenam dados de pacientes no Neon. O **Modo de Preenchimento** roda 100% na memória efêmera do navegador (client-side), sem chamadas de gravação ao backend.
+- Dados pessoais dos usuários (nome, e-mail, categoria autodeclarada, UF/município, favoritos, histórico) residem no Brasil (`aws-sa-east-1`), isolados por `user_id` via RLS, com exclusão/limpeza sob demanda (LGPD).
 
 ---
 
-## 8. Estrutura de Diretórios Proposta `[Proposta Técnica]`
+## 7. Versionamento Clínico, Imutabilidade e Procedimento Excepcional
 
-```text
-clinbase/
-├── docs/                           # Documentação viva v1.2
-│   ├── product/
-│   ├── architecture/
-│   ├── design/
-│   ├── clinical/
-│   └── testing/
-├── src/
-│   ├── app/                        # Rotas Next.js (App Router)
-│   │   ├── (public)/               # Entrada institucional, entrar, cadastro, termos
-│   │   ├── (clinical)/             # Biblioteca, medicamentos, prescrições, busca, favoritos, histórico, perfil
-│   │   ├── (admin)/                # Painel editorial protegido por ActorContext + RBAC
-│   │   └── api/                    # Route Handlers validados por ActorContext + Zod
-│   ├── components/
-│   │   ├── ui/                     # Primitivos do Design System (claro & escuro)
-│   │   ├── layout/                 # Shell, sumário hierárquico, topbar, alternador de tema
-│   │   ├── clinical/               # Blocos copiáveis, prescrição, badge SUS, histórico de versões
-│   │   └── admin/                  # Editores modulares, fila de revisão, rollback e alertas de impacto
-│   ├── domain/                     # Entidades, tipos de snapshot, contratos SearchProvider e validadores Zod
-│   ├── services/                   # Camada de serviços (ActorContext obrigatório)
-│   │   ├── auth/
-│   │   ├── clinical/
-│   │   ├── editorial/              # Publicação, published_snapshot, rollback, impacto cruzado
-│   │   └── search/                 # SearchProvider + implementação PostgreSQL híbrida
-│   ├── db/                         # Schema Drizzle, conexão (Supavisor + direta), migrações SQL e seeds
-│   └── lib/                        # Supabase SSR client, sanitização Markdown, formatação de cópia
-├── tests/
-│   ├── unit/
-│   ├── integration/                # Inclui testes de busca (siglas ambíguas) e segurança (API direta + RLS)
-│   └── e2e/
-└── .env.example
-```
+### 7.1 `published_snapshot`, Vínculos Cruzados e Quem Pode Versionar/Publicar
+- **Papéis sobre versões:**
+  - **Criar/editar rascunhos:** `editor`, `clinical_reviewer`, `admin`.
+  - **Inserir novas versões em `content_versions` e publicá-las (`published_version_id`):** exclusivamente **`clinical_reviewer` e `admin`** (nunca `editor` sozinho, nunca `reader`, nunca `anon`, nunca IA autônoma).
+- **Conteúdo do `published_snapshot` (JSONB imutável):** captura seções de doenças, linhas terapêuticas, medicamentos e apresentações, posologias/ajustes, `medication_dispensing_rules`, prescrições/itens, guias de documentos médicos e referências resolvidas **com os IDs das versões específicas vigentes no instante da publicação**. Atualizações futuras em um medicamento não alteram retroativamente snapshots publicados e geram alertas em `editorial_impact_alerts`.
+- **Restauração (rollback):** carrega o snapshot anterior como rascunho (`restored_from_version_id`), preserva 100% do histórico e exige nova revisão e publicação formal (`vN+1`).
+
+### 7.2 Limites da Imutabilidade no Banco e Procedimento de Manutenção Excepcional
+- A dupla trava (trigger `BEFORE UPDATE OR DELETE ON content_versions` + `REVOKE UPDATE, DELETE` de `clinbase_app`) impede alterações por qualquer fluxo da aplicação.
+- **Limite explícito:** triggers e permissões de runtime **não impedem fisicamente** que um administrador privilegiado (`clinbase_migrator`/owner/superuser do banco) desabilite triggers ou execute manutenção direta no PostgreSQL.
+- **Procedimento restrito e auditável de manutenção excepcional** (restrito a obrigação legal/judicial ou incidente crítico de segurança/dados pessoais):
+  1. Aprovação formal documentada do responsável pelo produto e validação jurídica quando aplicável.
+  2. Criação prévia de ponto de restauração/backup no Neon e exportação do registro afetado.
+  3. Execução controlada via script SQL versionado (nunca comando ad-hoc não registrado), gravando motivo, responsável, timestamp e referência do incidente em log de auditoria externa e em `audit_logs`.
+  4. Reativação imediata da trigger de imutabilidade e verificação pós-manutenção confirmando que o bloqueio está ativo novamente.
+- **Retenção e eliminação legal de dados (LGPD):** `content_versions` não armazena PHI; caso um ex-editor ou revisor solicite eliminação de dados pessoais sob LGPD, o procedimento remove/anonimiza os dados identificáveis da conta em `auth_*` e `profiles`, preservando a integridade clínica do `published_snapshot` e atendendo obrigações legais de rastreabilidade conforme orientação jurídica.
 
 ---
 
-## 9. Custos, Infraestrutura, Backups e Dependências Externas
+## 8. Busca Médica Global (Híbrida e Extensível)
 
-> **Princípio de transparência `[Fundador]`:** Embora várias ferramentas ofereçam planos gratuitos úteis durante o desenvolvimento, **a operação em produção do CLINBASE NÃO deve ser classificada como gratuita**. Valores exatos de fornecedores variam ao longo do tempo e deverão ser conferidos nos sites oficiais no momento da contratação.
+Mantida integralmente a estratégia da v1.2.1 sobre PostgreSQL (`Neon aws-sa-east-1`):
+- `immutable_unaccent`, `search_vector_pt` (`portuguese`), `search_vector_simple` (`simple`), `exact_aliases` (GIN sem restrição de unicidade para **siglas ambíguas**), `popular_terms`, separação estrutural `active_ingredient_name` vs. `brand_names` e índices `pg_trgm`.
+- 6 categorias na busca global (Doenças, Medicamentos, Princípios ativos, Nomes comerciais, Protocolos, Prescrições) + busca própria em Documentos Médicos, tudo encapsulado atrás da interface `SearchProvider` (expansível para `pgvector` ou motor dedicado na Fase 4 sem reconstruir o mecanismo).
 
-### 9.1 Custos de Desenvolvimento (Fase de Construção Local e Staging)
-- **Ferramentas locais:** Node.js LTS, Git, Next.js, Drizzle ORM, Tailwind CSS, Vitest, Playwright — software open-source sem custo de licença.
-- **Ambiente de desenvolvimento/staging:** Pode iniciar nos planos gratuitos de hospedagem (Vercel Hobby / equivalente) e banco de dados (Supabase Free) **exclusivamente para testes internos** — lembrando que licenças "Hobby" geralmente restringem uso comercial.
+---
 
-### 9.2 Planos Gratuitos e Suas Limitações Reais
-| Serviço | Limitações Conhecidas dos Planos Gratuitos (Exigem Upgrade para Produção) |
-| --- | --- |
-| **Supabase Free** | Pausa automática do banco após inatividade (~7 dias), limite restrito de armazenamento (ex.: ~500 MB de banco / 1 GB Storage), **sem backups diários automáticos gerenciados nem Point-in-Time Recovery (PITR)**, limites reduzidos de e-mails de autenticação por hora. |
-| **Vercel Hobby** | Restrito a uso não comercial; limites menores de execuções serverless, banda e builds simultâneos. |
-| **E-mail Transacional (ex.: Resend Free)** | Limite diário/mensal baixo de envios (recuperação de senha e confirmação de conta) e restrição de domínios. |
+## 9. Estratégia de Ambientes, Migrações, Deploy e Backups
 
-### 9.3 Custos Estimados de Produção (Operação Comercial Inicial)
-Para operar o CLINBASE em produção real com estabilidade, conformidade e sem pausas inesperadas, planejar orçamento recorrente mínimo nas seguintes linhas:
-1. **Banco de Dados e Auth (Supabase Pro ou equivalente gerenciado):** Plano pago obrigatório para eliminar pausa automática, habilitar backups diários gerenciados, maior limite de conexões/armazenamento e SLA mais confiável.
-2. **Hospedagem Web (Vercel Pro ou VPS/Cloudflare comercial):** Necessário para uso comercial, tráfego de usuários reais, domínio próprio e logs de produção.
-3. **Domínio (`.com.br` / `.med.br`) e DNS:** Custo anual fixo baixo.
-4. **E-mail transacional dedicado (SMTP/API):** Plano inicial pago ou faixa compatível com volume de cadastros/recuperação de senha (evita bloqueios de entregabilidade).
-5. **Monitoramento de erros e disponibilidade (ex.: Sentry / Uptime):** Faixa inicial gratuita ou plano básico conforme crescimento.
-
-### 9.4 Custos de Crescimento e Armazenamento
-- **Crescimento de texto clínico e snapshots:** Conteúdo textual estruturado e `published_snapshot` em JSONB ocupam pouco espaço por documento (na casa de dezenas de KB), escalando de forma muito econômica por milhares de tópicos.
-- **Principais vetores futuros de custo:**
-  - Aumento de tráfego simultâneo e leituras pesadas (mitigado por cache HTTP/CDN das páginas públicas selecionadas e leitura otimizada via `published_snapshot`).
-  - Armazenamento de imagens/fluxogramas/anexos em Storage (Fase 2+).
-  - Expansão de `audit_logs` e `user_history` em alto volume (mitigado por política de retenção e particionamento futuro).
-  - Contratação de base/parceria de preços regionais de farmácias (Fase 3) e consumo de APIs de IA por tokens (Fase 4).
-  - **Custo operacional não-técnico principal:** Curadoria médica contínua e assessoria jurídica/regulatória.
-
-### 9.5 Backups e Recuperação de Desastres
-- **Em produção (obrigatório antes de abrir a usuários reais):**
-  - Backups automáticos diários habilitados no plano pago do Supabase (e avaliação de **Point-in-Time Recovery — PITR** quando houver base ativa de usuários/curadoria).
-  - Rotina periódica complementar de exportação lógica (`pg_dump`) armazenada em local secundário criptografado (para independência de provedor).
-  - **Teste de restauração obrigatório:** Realizar ao menos um teste trimestral de restauração em ambiente isolado (backup não testado não garante recuperação).
-  - Metas iniciais recomendadas para produção: **RPO ≤ 24h** (com backup diário; evoluindo para minutos com PITR) e **RTO ≤ 4h**.
-
-### 9.6 Mapa de Dependências de Serviços Externos
-| Dependência | Criticidade no MVP | Risco de Lock-in | Plano de Contingência |
+### 9.1 Três Ambientes Independentes (Zero Cópia de Produção)
+| Ambiente | Hospedagem Cloudflare | Banco Neon (`aws-sa-east-1`) | Política de Dados |
 | --- | --- | --- | --- |
-| **Supabase PostgreSQL** | Alta | Baixo (PostgreSQL padrão + migrações SQL Drizzle) | Migração via `pg_dump`/migrações para RDS, Neon ou PostgreSQL próprio |
-| **Supabase Auth** | Alta | Médio | Abstraído atrás de `src/services/auth` e `ActorContext` |
-| **Hospedagem Next.js (Vercel)** | Média | Baixo (Next.js roda em Node/Docker/VPS) | Deploy alternativo em container Docker/VPS ou outro provedor |
-| **Provedor de E-mail Transacional** | Média | Muito baixo (SMTP/API padrão) | Troca simples por variável de ambiente |
-| **Fontes Governamentais (Fase 2)** | Não usado no MVP | Externo/Público | Ingestão desacoplada; falha externa nunca afeta leitura do sistema |
-| **Provedor de Preços (Fase 3) e IA (Fase 4)** | Não usado no MVP | Médio | Interfaces desacopladas; degradação graciosa sem interromper a biblioteca clínica |
+| **Desenvolvimento Local** | `next dev` + validação `opennextjs-cloudflare preview` (`workerd`) | Ambiente/branch `dev` independente | **Apenas dados estruturais (18 especialidades) e fictícios (`is_demo_placeholder = true`)** |
+| **Homologação (Staging)** | Worker `clinbase-staging` (isolado, recomendado atrás de Cloudflare Access) | Ambiente/branch `staging` independente (Hyperdrive staging próprio) | **Apenas dados estruturais e fictícios** — **PROIBIDO copiar dados reais de produção** |
+| **Produção** | Worker `clinbase-prod` + domínio próprio na Cloudflare | Projeto/branch `prod` independente (plano pago obrigatório, Hyperdrive prod próprio) | Apenas dados reais de usuários e conteúdos clínicos revisados (`is_demo_placeholder = false`) |
+
+> **Status nesta etapa:** Nenhum projeto Neon foi criado e nenhum plano pago foi contratado.
+
+### 9.2 Migrações, Expand/Contract e Ordenação de Deploy
+1. **Separação total:** migrações rodam exclusivamente fora do Worker (CLI local em `dev`, GitHub Actions em `staging`/`prod`) via `DIRECT_DATABASE_URL` (`clinbase_migrator`).
+2. **Aprovação manual em produção:** pipeline de produção exige aprovação humana explícita (*GitHub Environment Protection Rule*) após revisão do SQL gerado.
+3. **Estratégia Expand/Contract para mudanças incompatíveis:**
+   - *Expand:* adicionar nova coluna/tabela/índice de forma retrocompatível (código antigo e novo funcionam simultaneamente).
+   - *Migrate:* atualizar código e migrar/preencher dados sem indisponibilidade.
+   - *Contract:* remover estrutura legada apenas em migração posterior, após deploy estável da nova versão.
+4. **Ordenação rígida de deploy:** **nunca** publicar uma versão da aplicação que dependa de migração ainda não aplicada. Ordem obrigatória: `Revisão SQL → Backup/Checkpoint Neon → Migração Expand → Verificação de Schema → Deploy do Cloudflare Worker → Smoke Tests`.
+
+### 9.3 Custos, Limitações, Backups e Dependências Externas
+
+> **Transparência obrigatória:** A operação em produção **não é gratuita**. Planos gratuitos servem exclusivamente para desenvolvimento e testes iniciais; valores exatos devem ser confirmados nas páginas oficiais dos provedores antes da contratação.
+
+| Serviço | Desenvolvimento / Testes (Free) | Limitações do Free | Produção Comercial |
+| --- | --- | --- | --- |
+| **Cloudflare Workers + Hyperdrive** | Plano Free (limite 64 MiB descomprimidos; Hyperdrive sem taxa extra de egress) | Teto diário de requisições do Worker e de queries do Hyperdrive (retorna erro até 00:00 UTC se excedido) | **Workers Paid** obrigatório (eleva limites de CPU, observabilidade e remove teto restrito do Hyperdrive) |
+| **Neon PostgreSQL (`aws-sa-east-1`)** | Plano Free (1 GB storage, 100 CU-h/mês, scale-to-zero em 5 min, 10 branches) | **PITR de apenas 6 horas** (inadequado para produção) e cold start após ociosidade | **Neon Launch ou Scale** (uso sob demanda; **PITR contínuo de 7 a 30 dias** + opção de compute sempre ativo) |
+| **Resend (E-mail transacional)** | Faixa gratuita inicial | Limite diário/mensal baixo | Plano compatível com volume de cadastros/recuperação |
+| **Cloudflare R2 (Fase 2+)** | Faixa gratuita inicial (0 egress) | Limites mensais gratuitos | Cobrança por armazenamento/operações sem taxa de egress |
+| **Domínio (`.com.br` / `.med.br`)** | `*.workers.dev` nos testes iniciais | Não adequado para lançamento final | Registro anual + DNS Cloudflare |
+
+- **Estratégia de Backup e Recuperação de Desastres:**
+  - **Camada 1 (Neon Instant Restore / PITR contínuo via WAL):** 7 dias (Launch) ou 30 dias (Scale) em produção (RPO na casa de segundos/minutos).
+  - **Camada 2 (Independência de provedor):** rotina semanal automatizada de `pg_dump` criptografado salvo em bucket privado no **Cloudflare R2** com política de retenção.
+  - **Teste de restauração (trimestral):** restauração validada em ambiente efêmero isolado (destruído imediatamente após o teste — nunca reaproveitado como `dev` ou `staging`, mantendo a regra de não copiar produção para ambientes de desenvolvimento).
+  - **Contingência de lock-in:** PostgreSQL padrão + migrações SQL Drizzle + Next.js padrão (OpenNext) + Better Auth open-source permitem migrar tanto o banco quanto a hospedagem sem reescrever o produto.

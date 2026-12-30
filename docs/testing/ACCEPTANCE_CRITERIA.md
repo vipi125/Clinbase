@@ -1,27 +1,28 @@
 # Critérios de Aceitação do MVP (v0.1) — CLINBASE
 
-**Versão:** 1.2.1 (Revisão de Escopo — Urologia, Regras de Receituário e Módulo 08)  
-*(Alinhado 1:1 com as 8 etapas do [ROADMAP.md](../product/ROADMAP.md) v1.2.1)*
+**Versão:** 1.3 (Arquitetura de Referência — Cloudflare Workers + Hyperdrive + Neon PostgreSQL + Better Auth)  
+*(Alinhado 1:1 com as 8 etapas do [ROADMAP.md](../product/ROADMAP.md) v1.3)*
 
 Cada etapa só é considerada **concluída** quando todos os seus critérios objetivos forem verificados e testados.
 
 ---
 
-## Etapa 1.1 — Setup, Identidade Visual (Proposta A), Modo Claro/Escuro e Shell Responsivo
-- [ ] Projeto Next.js + TypeScript (`strict`) + Tailwind CSS + `next-themes` rodando localmente sem erros (exigindo apenas Node.js LTS no ambiente local; Git local não é pré-requisito para esta etapa).
-- [ ] Direção visual **Proposta A** aplicada (wordmark `CLINBASE` + símbolo modular refinável, azul-petróleo profundo, verde-azulado, branco e cinzas frios).
-- [ ] **Modo Claro e Modo Escuro** funcionais desde o início (incluindo opção Sistema), sem flash visual ao carregar e com contraste WCAG AA em ambos os temas.
-- [ ] Shell principal responsivo em desktop (sumário lateral permanente recolhível), tablet e celular (drawer), com página inicial e aviso legal clínico.
-- [ ] Lint, typecheck e testes de fumaça aprovados.
+## Etapa 1.1 — Setup, Identidade Visual (Proposta A), Modo Claro/Escuro, Refinamento Editorial e Shell Responsivo `[CONCLUÍDA]`
+- [x] Projeto Next.js 15 + React 19 + TypeScript (`strict`) + Tailwind CSS 4 + `next-themes` rodando localmente sem erros.
+- [x] Direção visual **Proposta A** aplicada e refinamento editorial anti-AI-design concluído (Ondas 1–4).
+- [x] **Modo Claro e Modo Escuro** funcionais desde o início (incluindo opção Sistema), sem flash visual ao carregar e com contraste WCAG AA em ambos os temas.
+- [x] Shell principal responsivo em desktop (sumário lateral permanente recolhível), tablet e celular (drawer), página inicial editorial, 4 especialidades-piloto (incluindo Urologia), rota `/documentos` e aviso legal clínico.
+- [x] Lint, typecheck, testes de fumaça (`6/6`), build de produção (30 rotas) e versionamento no GitHub aprovados.
 
-## Etapa 1.2 — Banco de Dados (v1.2.1), Migrações, RLS, Acesso Híbrido e Autenticação
-- [ ] Migrações Drizzle/SQL executam de forma limpa do zero no PostgreSQL/Supabase (incluindo `immutable_unaccent`, `published_snapshot`, `visibility`, `CHECK` anti-ciclo, `editorial_impact_alerts`, `medication_dispensing_rules`, `medical_document_guides` e `medical_document_fields`).
-- [ ] **Imutabilidade garantida no PostgreSQL:** trigger `BEFORE UPDATE OR DELETE` e permissões bloqueiam efetivamente qualquer `UPDATE` ou `DELETE` em `content_versions` (incluindo `published_snapshot`), verificados por teste automatizado direto no banco.
-- [ ] Conexão da aplicação configurada via Supavisor (Transaction Pooler) e migrações via conexão direta.
-- [ ] Matriz de políticas RLS + trigger de proteção de `profiles.role` ativas e validadas.
-- [ ] Camada `ActorContext` implementada no servidor; cadastro/login gratuitos funcionando com perfil de **autodeclaração** (`estudante | interno | residente | médico`, nunca exibida como verificação profissional), UF/município e tema.
-- [ ] Testes negativos de acesso não autorizado (chamadas diretas às APIs e PostgREST como `anon` e `reader`) aprovados.
-- [ ] Seed estrutural cadastra as 18 especialidades (incluindo Urologia) sem nenhum dado clínico fictício apresentado como válido.
+## Etapa 1.2 — Infraestrutura Cloudflare + Banco Neon (`v1.3`), Migrações, RLS, Acesso Híbrido e Better Auth
+- [ ] **Runtime Cloudflare Workers (`@opennextjs/cloudflare`):** `wrangler.jsonc` configurado com `nodejs_compat`, `observability.enabled = true`, `observability.traces.enabled = true`, placement próximo a `aws-sa-east-1`, build local OpenNext validado e **zero credenciais administrativas ou `DIRECT_DATABASE_URL` no Worker**.
+- [ ] **Migrações Drizzle + SQL explícito (separadas do runtime):** executam de forma limpa do zero via `DIRECT_DATABASE_URL` (`clinbase_migrator`) no ambiente independente `dev` do Neon `aws-sa-east-1` (incluindo schema `auth`, `immutable_unaccent`, `published_snapshot`, `visibility`, `CHECK` anti-ciclo, `editorial_impact_alerts`, `medication_dispensing_rules`, `medical_document_guides` e `medical_document_fields`).
+- [ ] **Separação de privilégios e Better Auth:** tabelas e privilégios do Better Auth (`schema auth`) separados das tabelas clínicas; operações críticas (`signUp`, sessões, troca/reset de senha, exclusão LGPD) executando em transações próprias atômicas.
+- [ ] **Hyperdrive + Transações + `FORCE RLS`:** binding principal configurado com `caching.disabled = true`; toda consulta/escrita clínica roda em `withActorTransaction()` executando `set_config('app.actor_id', ..., true)` e `set_config('app.actor_role', ..., true)` (3º parâmetro `true`) na **mesma transação** com a role `clinbase_app` (`NOBYPASSRLS`); **teste concorrente real valida ausência de vazamento entre requisições no pooling transacional**.
+- [ ] **Imutabilidade garantida para a role de runtime no PostgreSQL:** trigger `BEFORE UPDATE OR DELETE` + `REVOKE UPDATE, DELETE` bloqueiam efetivamente qualquer alteração ou exclusão em `content_versions` (incluindo `published_snapshot`) sob `clinbase_app`, verificados por teste automatizado direto no banco; somente `clinical_reviewer` e `admin` podem inserir/publicar novas versões; limites frente a manutenção privilegiada e procedimento auditável documentados.
+- [ ] **Perfil e `ActorContext`:** `getActorContext()` validando sessão Better Auth no servidor + lendo `profiles.role`; cadastro/login gratuitos funcionando com **autodeclaração** (`estudante | interno | residente | médico`, nunca exibida como verificação profissional), UF/município e tema; trigger bloqueando alteração indevida de `profiles.role`.
+- [ ] **Testes negativos de acesso não autorizado:** chamadas HTTP diretas às APIs e testes diretos de banco como `anon` e `reader` validados (incluindo tentativa de escalação de privilégio e leitura de rascunhos/terceiros).
+- [ ] **Ambientes independentes e seed estrutural:** seed cadastra as 18 especialidades (incluindo Urologia) sem nenhum dado clínico fictício apresentado como válido; nenhuma cópia de dados reais de produção em `dev`/`staging`; fluxo de migração com aprovação manual e estratégia **Expand/Contract** pronto para homologação/produção.
 
 ## Etapa 1.3 — Painel Admin (Parte 1): Especialidades, Fontes, Doenças, Protocolos e Versionamento
 - [ ] CRUD de Especialidades, Fontes, Doenças (árvore hierárquica com validação anti-ciclo), Seções e Linhas Terapêuticas protegido por `ActorContext` + RBAC.

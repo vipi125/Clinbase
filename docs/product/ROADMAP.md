@@ -1,6 +1,6 @@
 # Roadmap de Desenvolvimento — CLINBASE
 
-**Versão:** 1.2.1 (Revisão de Escopo — Urologia, Regras de Receituário e Módulo 08)  
+**Versão:** 1.3 (Arquitetura de Referência — Cloudflare Workers + Hyperdrive + Neon PostgreSQL + Better Auth)  
 **Princípio orientador `[Fundador]`:** Entregas pequenas, realistas, documentadas, testáveis e verificáveis — começando enxuto pelo núcleo clínico (biblioteca, farmacologia e prescrições) e evoluindo em seguida para o módulo dedicado de Documentos Médicos, sem comprometer segurança, qualidade nem capacidade de crescimento.
 
 ---
@@ -9,7 +9,7 @@
 
 ```mermaid
 flowchart LR
-    F0["Fase 0: Planejamento v1.2.1"] --> F1A["Fase 1A: Núcleo MVP (Etapas 1.1–1.7)"]
+    F0["Fase 0: Planejamento & Arquitetura v1.3"] --> F1A["Fase 1A: Núcleo MVP (Etapas 1.1–1.7)"]
     F1A --> F1B["Fase 1B: Módulo 08 — Documentos Médicos (Etapa 1.8)"]
     F1B --> F2["Fase 2: SUS Oficial, Protocolos Avançados e Fluxogramas"]
     F2 --> F3["Fase 3: Inteligência Econômica Regional"]
@@ -18,8 +18,8 @@ flowchart LR
 
 ---
 
-## Fase 0 — Planejamento, Identidade e Revisão Técnica
-- **Status:** Documentação consolidada em **v1.2.1** (incluindo Urologia, regras de receituário na farmacologia e Módulo 08 — Documentos e Formulários Médicos). Etapa 1.1 já executada e verificada; aguardando aprovação da revisão documental antes de iniciar a Etapa 1.2.
+## Fase 0 — Planejamento, Identidade e Revisão de Infraestrutura
+- **Status:** Documentação consolidada em **v1.3** (Bloco 1.2.0 — Cloudflare Workers via OpenNext + Hyperdrive + Neon `aws-sa-east-1` + Better Auth + Drizzle + R2). Etapa 1.1 concluída, refinada editorialmente (Ondas 1–4) e sincronizada no GitHub. Aguardando aprovação para iniciar o **Bloco 1.2.1**.
 
 ---
 
@@ -27,19 +27,19 @@ flowchart LR
 
 Cada etapa possui escopo fechado, testes automatizados e critérios objetivos de aceitação (ver [ACCEPTANCE_CRITERIA.md](../testing/ACCEPTANCE_CRITERIA.md)). O **Módulo 08 (Documentos Médicos)** já nasce previsto na taxonomia, navegação e schema de banco desde a Etapa 1.2, com implementação funcional dedicada na **Etapa 1.8**, logo após a consolidação das funcionalidades fundamentais de biblioteca, farmacologia e prescrições.
 
-### Etapa 1.1 — Setup do Projeto, Identidade Visual (Proposta A), Modo Claro/Escuro e Shell Responsivo `[CONCLUÍDA — sincronização pontual de Urologia/aba Documentos pendente]`
-- Inicialização do projeto Next.js (App Router) + TypeScript estrito + Tailwind CSS + `next-themes` + ESLint + Vitest.
+### Etapa 1.1 — Setup do Projeto, Identidade Visual (Proposta A), Modo Claro/Escuro, Refinamento Editorial e Shell Responsivo `[CONCLUÍDA]`
+- Inicialização do projeto Next.js 15 (App Router) + React 19 + TypeScript estrito + Tailwind CSS 4 + `next-themes` + ESLint + Vitest.
 - Aplicação dos tokens de cor e tipografia do **CLINBASE** para **tema claro e tema escuro** (WCAG AA em ambos), sem flash visual ao carregar.
-- Implementação da direção conceitual **Proposta A** (wordmark `CLINBASE` + símbolo modular refinável), barra superior, sumário lateral recolhível, área central responsiva (desktop/tablet/celular), página inicial e aviso legal clínico.
-- **Entregável verificável:** Aplicação rodando localmente em modo claro e escuro com layout responsivo e testes de fumaça aprovados.
+- Implementação da direção conceitual **Proposta A**, shell responsivo, 4 especialidades-piloto (incluindo Urologia), rota `/documentos`, skill editorial `.agents/skills/clinbase-frontend-design` e refinamento anti-AI-design (Ondas 1–4), versionados no GitHub.
 
-### Etapa 1.2 — Banco de Dados (v1.2.1), Migrações, RLS, Acesso Híbrido e Autenticação
-- Criação das migrações SQL versionadas (Drizzle ORM) cobrindo o schema completo (`published_version_id`, `published_snapshot` com imutabilidade por trigger/permissões no PostgreSQL, `visibility`, `exact_aliases`, `immutable_unaccent`, relações clínicas completas, **`medication_dispensing_rules`**, tabelas preparadas de SUS/Preços e estrutura de **`medical_document_guides` / `medical_document_fields`**).
-- Configuração de conexão via **Supavisor (Transaction Pooler)** para a aplicação e conexão direta para migrações.
-- Aplicação da matriz de políticas **RLS** no Supabase (incluindo proteção de `profiles.role` contra escalação de privilégio e separação `anon` vs. `authenticated`).
-- Implementação da camada `ActorContext` no servidor, autenticação gratuita (cadastro, login, logout, recuperação de senha) e perfil com autodeclaração (`estudante`, `interno`, `residente`, `médico` — nunca exibida como verificação), UF/município e preferência de tema.
-- Seed exclusivamente estrutural (18 especialidades incluindo Urologia, sem dados médicos fictícios).
-- **Entregável verificável:** Migrações reprodutíveis do zero, login funcional, testes de imutabilidade no PostgreSQL e testes negativos de acesso não autorizado (API direta + RLS) aprovados.
+### Etapa 1.2 — Infraestrutura Cloudflare + Banco Neon (`v1.3`), Migrações, RLS, Acesso Híbrido e Better Auth
+Executada em **5 blocos pequenos e verificáveis**:
+- **Bloco 1.2.0 (Documentação v1.3 — CONCLUÍDO):** Alinhamento documental da arquitetura de referência Cloudflare Workers (`@opennextjs/cloudflare`) + Hyperdrive (`caching.disabled = true`) + Neon `aws-sa-east-1` + Drizzle + Better Auth + R2 + Expand/Contract.
+- **Bloco 1.2.1 (Configuração Cloudflare + Dependências):** Instalação de `drizzle-orm`, `pg`, `zod`, `better-auth`, `drizzle-kit`, `@opennextjs/cloudflare` e `wrangler`; criação de `wrangler.jsonc` (`nodejs_compat`, `observability.enabled` + `traces.enabled`, placement próximo a `aws-sa-east-1`, binding Hyperdrive sem cache), `open-next.config.ts` e `.env.example`; validação de build local Next.js + OpenNext.
+- **Bloco 1.2.2 (Schema Drizzle + Migrações SQL v1.3):** Schema completo dos 8 módulos + schema `auth` (Better Auth separado), função `immutable_unaccent`, roles `clinbase_migrator`/`clinbase_auth`/`clinbase_app`, triggers de imutabilidade em `content_versions` e proteção de `profiles.role`, `FORCE ROW LEVEL SECURITY` via `set_config(..., true)`, `CHECK` anti-ciclo e seed estrutural das 18 especialidades (sem dados médicos fictícios).
+- **Bloco 1.2.3 (Better Auth, `ActorContext`, `withActorTransaction` e Telas):** Implementação do Better Auth com transações atômicas próprias, `getActorContext()`, `withActorTransaction()` (garantindo `set_config(..., true)` e queries protegidas na mesma transação), rotas `/entrar`, `/cadastro` e `/perfil` com autodeclaração (nunca apresentada como verificação), UF/município e tema.
+- **Bloco 1.2.4 (Validação Real no Neon `dev` + Testes de Segurança, Pooling e Imutabilidade):** Execução das migrações via `DIRECT_DATABASE_URL` no ambiente independente `dev` (zero dados reais de produção), seed das 18 especialidades e bateria de testes reais validando: imutabilidade de `content_versions` sob `clinbase_app`, bloqueio de alteração de `profiles.role`, chamadas diretas negadas às APIs como `anon`/`reader`, isolamento concorrente de `set_config(..., true)` sob pooling transacional e login/cadastro no navegador.
+- **Entregável verificável:** Infraestrutura Cloudflare + Neon + Better Auth + Drizzle validada ponta a ponta, com separação estrita de migrações vs. runtime e zero credencial administrativa no Worker.
 
 ### Etapa 1.3 — Painel Administrativo (Parte 1): Especialidades, Fontes, Doenças, Protocolos e Versionamento
 - Painel `/admin` protegido por `ActorContext` + RBAC (`editor`, `clinical_reviewer`, `admin`).
