@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "clinbase",
+  "main": ".open-next/worker.js",
+  "keep_names": false,
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "clinbase"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "placement": {
+    "region": "aws:sa-east-1"
+  }
+  // Bindings de banco (Hyperdrive com caching.disabled = true) e armazenamento (R2)
+  // serao adicionados exclusivamente nos blocos correspondentes do roadmap (Bloco 1.2.4+ / Fase 2+).
+}
