@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BookOpen, Search, X } from "lucide-react";
+import { ArrowRight, Search, X } from "lucide-react";
 import {
   INITIAL_SPECIALTIES,
   MATURITY_LABELS,
@@ -87,12 +87,13 @@ export function GlobalSearchDialog({ open, onClose }: GlobalSearchDialogProps) {
       onKeyDown={handleKeyDown}
       onPointerDown={handleBackdropPointerDown}
       {...({ closedby: "any" } as Record<string, string>)}
-      className="clinbase-dialog fixed inset-0 m-auto w-[min(680px,calc(100vw-2rem))] overflow-visible"
+      className="clinbase-dialog fixed inset-0 m-auto w-[min(640px,calc(100vw-2rem))] overflow-visible"
     >
-      <div className="overflow-hidden rounded-2xl border border-[var(--color-border-strong)] bg-[var(--color-surface-card)] shadow-2xl">
+      <div className="overflow-hidden rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-surface-card)] shadow-2xl">
+        {/* Campo de busca */}
         <div className="flex items-center gap-3 border-b border-[var(--color-border-subtle)] px-4 py-3">
           <Search
-            className="h-5 w-5 shrink-0 text-[var(--color-brand-accent)]"
+            className="h-4 w-4 shrink-0 text-[var(--color-brand-accent)]"
             aria-hidden="true"
           />
           <h1 id={titleId} className="sr-only">
@@ -104,108 +105,98 @@ export function GlobalSearchDialog({ open, onClose }: GlobalSearchDialogProps) {
             role="searchbox"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Pesquisar especialidades, doenças, princípios ativos, nomes comerciais ou siglas..."
+            placeholder="Pesquisar doenças, medicamentos, princípios ativos, nomes comerciais ou siglas..."
             aria-label="Campo de busca global do CLINBASE"
-            className="w-full bg-transparent text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none sm:text-base"
+            className="w-full bg-transparent text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none"
           />
           <button
             type="button"
             onClick={handleClose}
             aria-label="Fechar busca global"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="max-h-[min(70vh,520px)] space-y-5 overflow-y-auto p-4 sm:p-5">
-          <section aria-label="Categorias da busca médica">
-            <p className="mb-2.5 text-[11px] font-semibold tracking-wider text-[var(--color-text-muted)] uppercase">
-              Categorias planejadas (Busca Híbrida · Etapa 1.7)
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {SEARCH_CATEGORIES.map((category) => (
-                <span
-                  key={category.id}
-                  title={category.description}
-                  className="inline-flex items-center rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-canvas)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)]"
-                >
-                  {category.label}
+        {/* Categorias de escopo da busca */}
+        <div
+          aria-label="Categorias da busca médica"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-canvas)] px-4 py-2 text-[11px] text-[var(--color-text-muted)]"
+        >
+          <span className="font-medium text-[var(--color-text-secondary)]">
+            Escopo:
+          </span>
+          {SEARCH_CATEGORIES.map((category, index) => (
+            <React.Fragment key={category.id}>
+              <span title={category.description}>{category.label}</span>
+              {index < SEARCH_CATEGORIES.length - 1 && (
+                <span aria-hidden="true" className="opacity-40">
+                  ·
                 </span>
-              ))}
-            </div>
-          </section>
-
-          <section aria-label="Especialidades cadastradas">
-            <div className="mb-2.5 flex items-center justify-between">
-              <p className="text-[11px] font-semibold tracking-wider text-[var(--color-text-muted)] uppercase">
-                {query.trim()
-                  ? `Especialidades correspondentes (${matchedSpecialties.length})`
-                  : "Especialidades-piloto cadastradas"}
-              </p>
-              <span className="text-[11px] text-[var(--color-text-muted)]">
-                Sem conteúdo clínico publicado ainda
-              </span>
-            </div>
-
-            {matchedSpecialties.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[var(--color-border-subtle)] bg-[var(--color-surface-canvas)] p-4 text-sm text-[var(--color-text-secondary)]">
-                Nenhuma especialidade correspondente para{" "}
-                <strong className="text-[var(--color-text-primary)]">
-                  &ldquo;{query}&rdquo;
-                </strong>
-                . O índice completo de doenças, siglas ambíguas, princípios
-                ativos, nomes comerciais e prescrições será conectado na{" "}
-                <strong>Etapa 1.7</strong>.
-              </div>
-            ) : (
-              <ul className="space-y-1.5">
-                {matchedSpecialties.map((specialty) => (
-                  <li key={specialty.slug}>
-                    <Link
-                      href={`/biblioteca/${specialty.slug}`}
-                      onClick={handleClose}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-transparent px-3 py-2.5 transition-colors hover:border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-canvas)]"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-brand-accent-soft)] text-[var(--color-brand-accent-foreground)]">
-                          <BookOpen className="h-4 w-4" aria-hidden="true" />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-[var(--color-text-primary)]">
-                            {specialty.name}
-                          </p>
-                          <p className="truncate text-xs text-[var(--color-text-secondary)]">
-                            {MATURITY_LABELS[specialty.maturity].label}
-                            {specialty.isPilot ? " · Piloto MVP" : ""}
-                          </p>
-                        </div>
-                      </div>
-                      <ArrowRight
-                        className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]"
-                        aria-hidden="true"
-                      />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <div className="rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-canvas)] px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)]">
-            <strong className="font-medium text-[var(--color-text-primary)]">
-              Transparência da Etapa 1.1:
-            </strong>{" "}
-            esta busca opera sobre a estrutura taxonômica da casca visual. A
-            busca médica híbrida no PostgreSQL (priorização de match exato,
-            siglas ambíguas, sinônimos e diferenciação entre princípio ativo e
-            nome comercial) será ativada após o banco e a publicação de
-            conteúdos validados.
-          </div>
+              )}
+            </React.Fragment>
+          ))}
         </div>
 
+        {/* Resultados */}
+        <div className="max-h-[min(64vh,440px)] overflow-y-auto px-2 py-3">
+          <div className="mb-1.5 flex items-center justify-between px-2.5">
+            <p className="text-[11px] font-medium tracking-wider text-[var(--color-text-muted)] uppercase">
+              {query.trim()
+                ? `Especialidades correspondentes (${matchedSpecialties.length})`
+                : "Especialidades em destaque"}
+            </p>
+            <span className="text-[11px] text-[var(--color-text-muted)]">
+              Índice clínico em curadoria
+            </span>
+          </div>
+
+          {matchedSpecialties.length === 0 ? (
+            <div className="mx-2.5 my-3 rounded-lg border border-dashed border-[var(--color-border-subtle)] px-4 py-5 text-center text-xs leading-relaxed text-[var(--color-text-secondary)]">
+              Nenhum resultado encontrado para{" "}
+              <strong className="font-medium text-[var(--color-text-primary)]">
+                &ldquo;{query}&rdquo;
+              </strong>
+              . Atualmente a pesquisa filtra as especialidades cadastradas
+              enquanto o acervo de doenças, fármacos e prescrições passa por
+              curadoria editorial.
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--color-border-subtle)]/60">
+              {matchedSpecialties.map((specialty) => (
+                <li key={specialty.slug}>
+                  <Link
+                    href={`/biblioteca/${specialty.slug}`}
+                    onClick={handleClose}
+                    className="group flex items-center justify-between gap-3 rounded-lg px-2.5 py-2.5 transition-colors hover:bg-[var(--color-surface-canvas)]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-[var(--color-text-primary)] group-hover:text-[var(--color-brand-accent)]">
+                        {specialty.name}
+                      </p>
+                      <p className="truncate text-xs text-[var(--color-text-muted)]">
+                        {MATURITY_LABELS[specialty.maturity].label}
+                        {specialty.plannedFocusTopics &&
+                        specialty.plannedFocusTopics.length > 0
+                          ? ` · ${specialty.plannedFocusTopics.slice(0, 3).join(", ")}`
+                          : ""}
+                      </p>
+                    </div>
+                    <ArrowRight
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--color-brand-accent)]"
+                      aria-hidden="true"
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Rodapé discreto de atalhos */}
         <div className="flex items-center justify-between border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-canvas)] px-4 py-2 text-[11px] text-[var(--color-text-muted)]">
-          <span>Pressione Esc para fechar</span>
+          <span>Esc para fechar</span>
           <span className="tabular-clinical font-mono">Ctrl + K</span>
         </div>
       </div>

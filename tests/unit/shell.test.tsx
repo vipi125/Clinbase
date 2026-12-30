@@ -69,12 +69,14 @@ describe("CLINBASE — Etapa 1.1 (Identidade, Temas, Urologia e Documentos Médi
     expect(darkBtn).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("exibe o aviso legal clínico permanente sem dados de pacientes", () => {
+  it("exibe o aviso legal clínico permanente sem dados de pacientes e sem jargão de desenvolvimento", () => {
     render(<ClinicalDisclaimer />);
     expect(screen.getByText(/Aviso legal clínico:/i)).toBeInTheDocument();
     expect(
       screen.getByText(/não armazena dados de pacientes/i),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Etapa 1\.1/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Casca Visual/i)).not.toBeInTheDocument();
   });
 
   it("renderiza AppShell com Documentos médicos imediatamente após Prescrições, 4 especialidades-piloto e busca global", () => {
@@ -105,10 +107,12 @@ describe("CLINBASE — Etapa 1.1 (Identidade, Temas, Urologia e Documentos Médi
     expect(prescIdx).toBeGreaterThan(-1);
     expect(docsIdx).toBe(prescIdx + 1);
 
-    // 8 módulos na página inicial
+    // 8 módulos na página inicial e ausência de jargão interno de desenvolvimento
     expect(
       screen.getByText("Os 8 módulos integrados do CLINBASE"),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/MVP v0\.1/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Etapa 1\./i)).not.toBeInTheDocument();
 
     // Sumário recolhível
     const collapseBtn = screen.getByRole("button", {
@@ -134,7 +138,7 @@ describe("CLINBASE — Etapa 1.1 (Identidade, Temas, Urologia e Documentos Médi
     expect(searchInput).toHaveValue("");
   });
 
-  it("renderiza a página /documentos com as 4 áreas em preparação e sem formulários funcionais", () => {
+  it("renderiza a página /documentos com as 4 áreas em preparação, sem formulários funcionais e sem jargão interno", () => {
     const { container } = render(<DocumentosMedicosPage />);
     expect(
       screen.getByRole("heading", { name: "Documentos médicos", level: 1 }),
@@ -149,5 +153,6 @@ describe("CLINBASE — Etapa 1.1 (Identidade, Temas, Urologia e Documentos Médi
     expect(screen.getByText("Declaração de Óbito")).toBeInTheDocument();
     expect(screen.getAllByText("Em preparação")).toHaveLength(4);
     expect(container.querySelector("form")).toBeNull();
+    expect(screen.queryByText(/Etapa 1\./i)).not.toBeInTheDocument();
   });
 });

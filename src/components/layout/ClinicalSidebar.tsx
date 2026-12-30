@@ -75,7 +75,7 @@ function SidebarContent({
               onClick={onNavigate}
               title={collapsed ? label : undefined}
               aria-current={isActive ? "page" : undefined}
-              className={`group relative flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
+              className={`group relative flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
                 collapsed ? "justify-center px-2" : ""
               } ${
                 isActive
@@ -108,17 +108,17 @@ function SidebarContent({
         <div className="mt-5 border-t border-[var(--color-border-subtle)] pt-4">
           <div className="px-2 pb-1.5">
             <p className="text-[11px] font-semibold tracking-wider text-[var(--color-text-muted)] uppercase">
-              Sumário Hierárquico
+              Sumário
             </p>
           </div>
 
-          {/* Grupo 1: Especialidades-piloto */}
-          <div className="space-y-1">
+          {/* Grupo 1: Especialidades prioritárias */}
+          <div className="space-y-0.5">
             <button
               type="button"
               onClick={() => setPilotOpen((v) => !v)}
               aria-expanded={pilotOpen}
-              className="flex min-h-9 w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-surface-subtle)]"
+              className="flex min-h-8 w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs font-semibold text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-subtle)]"
             >
               <span>Especialidades-piloto ({pilotSpecialties.length})</span>
               {pilotOpen ? (
@@ -129,8 +129,12 @@ function SidebarContent({
             </button>
 
             {pilotOpen && (
-              <ul className="space-y-0.5 pl-1">
+              <ul className="space-y-0.5 pt-0.5 pl-0.5">
                 {pilotSpecialties.map((specialty) => {
+                  const hasSubtopics = Boolean(
+                    specialty.plannedFocusTopics &&
+                      specialty.plannedFocusTopics.length > 0,
+                  );
                   const isExpanded = !!expandedSpecialties[specialty.slug];
                   const href = `/biblioteca/${specialty.slug}`;
                   const isCurrent = pathname === href;
@@ -138,51 +142,60 @@ function SidebarContent({
                   return (
                     <li key={specialty.slug}>
                       <div className="flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => toggleSpecialty(specialty.slug)}
-                          aria-expanded={isExpanded}
-                          aria-label={`Expandir ${specialty.name}`}
-                          className="inline-flex h-8 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-muted)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
-                        >
-                          {isExpanded ? (
-                            <ChevronDown className="h-3.5 w-3.5" />
-                          ) : (
-                            <ChevronRight className="h-3.5 w-3.5" />
-                          )}
-                        </button>
+                        {hasSubtopics ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleSpecialty(specialty.slug)}
+                            aria-expanded={isExpanded}
+                            aria-label={`Expandir ${specialty.name}`}
+                            className="inline-flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
+                          >
+                            {isExpanded ? (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="inline-flex h-7 w-6 shrink-0 items-center justify-center"
+                          >
+                            <span className="h-1 w-1 rounded-full bg-[var(--color-border-strong)]" />
+                          </span>
+                        )}
+
                         <Link
                           href={href}
                           onClick={onNavigate}
                           aria-current={isCurrent ? "page" : undefined}
-                          className={`flex min-h-8 flex-1 items-center justify-between rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                          className={`flex min-h-7 flex-1 items-center rounded-md px-2 py-1 text-xs font-medium transition-colors ${
                             isCurrent
                               ? "bg-[var(--color-brand-accent-soft)] text-[var(--color-brand-primary)]"
                               : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
                           }`}
                         >
                           <span className="truncate">{specialty.name}</span>
-                          <span className="ml-1.5 shrink-0 rounded bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-text-muted)]">
-                            Piloto
-                          </span>
                         </Link>
                       </div>
 
-                      {isExpanded && specialty.plannedFocusTopics && (
-                        <ul className="mt-0.5 ml-4 space-y-0.5 border-l border-[var(--color-border-subtle)] pl-2.5">
-                          {specialty.plannedFocusTopics.map((topic) => (
-                            <li key={topic}>
-                              <Link
-                                href={href}
-                                onClick={onNavigate}
-                                className="flex items-center justify-between rounded-md px-2 py-1 text-[11px] text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
-                              >
-                                <span className="truncate">{topic}</span>
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                      {hasSubtopics &&
+                        isExpanded &&
+                        specialty.plannedFocusTopics && (
+                          <ul className="mt-0.5 ml-3 space-y-0.5 border-l border-[var(--color-border-subtle)] pl-2.5">
+                            {specialty.plannedFocusTopics.map((topic) => (
+                              <li key={topic}>
+                                <Link
+                                  href={href}
+                                  onClick={onNavigate}
+                                  className="block truncate rounded-md px-2 py-1 text-[11px] text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
+                                >
+                                  {topic}
+                                </Link>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                     </li>
                   );
                 })}
@@ -190,13 +203,13 @@ function SidebarContent({
             )}
           </div>
 
-          {/* Grupo 2: Demais especialidades cadastradas (arquitetura aberta) */}
-          <div className="mt-3 space-y-1">
+          {/* Grupo 2: Demais especialidades cadastradas */}
+          <div className="mt-3 space-y-0.5">
             <button
               type="button"
               onClick={() => setOtherSpecialtiesOpen((v) => !v)}
               aria-expanded={otherSpecialtiesOpen}
-              className="flex min-h-9 w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
+              className="flex min-h-8 w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
             >
               <span>Outras especialidades ({otherSpecialties.length})</span>
               {otherSpecialtiesOpen ? (
@@ -207,7 +220,7 @@ function SidebarContent({
             </button>
 
             {otherSpecialtiesOpen && (
-              <ul className="space-y-0.5 pl-2">
+              <ul className="space-y-0.5 pt-0.5 pl-2">
                 {otherSpecialties.map((specialty) => {
                   const href = `/biblioteca/${specialty.slug}`;
                   const isCurrent = pathname === href;
@@ -217,7 +230,7 @@ function SidebarContent({
                         href={href}
                         onClick={onNavigate}
                         aria-current={isCurrent ? "page" : undefined}
-                        className={`block truncate rounded-md px-2 py-1.5 text-xs transition-colors ${
+                        className={`block truncate rounded-md px-2 py-1 text-xs transition-colors ${
                           isCurrent
                             ? "bg-[var(--color-brand-accent-soft)] font-medium text-[var(--color-brand-primary)]"
                             : "text-[var(--color-text-muted)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
@@ -271,7 +284,7 @@ export function ClinicalSidebar({
       <aside
         aria-label="Sumário lateral do CLINBASE"
         className={`hidden shrink-0 border-r border-[var(--color-border-subtle)] bg-[var(--color-surface-canvas)] transition-[width] duration-200 lg:block ${
-          collapsed ? "w-16" : "w-72"
+          collapsed ? "w-16" : "w-68"
         }`}
       >
         <div className="sticky top-14 h-[calc(100svh-3.5rem)]">

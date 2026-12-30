@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, BookOpen, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Info } from "lucide-react";
 import { INITIAL_SPECIALTIES, MATURITY_LABELS } from "@/domain/navigation";
 
 export function generateStaticParams() {
@@ -25,78 +25,82 @@ export default async function SpecialtyDetailPage({
   const maturity = MATURITY_LABELS[specialty.maturity];
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-2">
+    <div className="space-y-8 pb-4">
+      <header className="space-y-3 border-b border-[var(--color-border-subtle)] pb-6">
         <Link
           href="/biblioteca"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-brand-accent)]"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-brand-accent)]"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Biblioteca Clínica
         </Link>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--color-brand-primary)] sm:text-3xl">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <h1 className="text-2xl font-bold tracking-[-0.02em] text-[var(--color-brand-primary)] sm:text-3xl">
             {specialty.name}
           </h1>
-          <span className="rounded-full bg-[var(--color-surface-subtle)] px-3 py-1 text-xs font-medium text-[var(--color-text-secondary)]">
+          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 rounded-full bg-[var(--color-border-strong)]"
+            />
             {maturity.label}
+            {specialty.isPilot ? " · Curadoria prioritária" : ""}
           </span>
-          {specialty.isPilot && (
-            <span className="rounded-full bg-[var(--color-brand-accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--color-brand-accent-foreground)]">
-              Especialidade-piloto MVP
-            </span>
-          )}
         </div>
-      </div>
+      </header>
 
-      <section className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] p-6">
-        <div className="flex items-start gap-3">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--color-clinical-warning-bg)] text-[var(--color-clinical-warning-text)]">
-            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div className="space-y-1">
-            <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">
-              Nenhum conteúdo clínico publicado nesta especialidade ainda
+      {/* Nota editorial sóbria */}
+      <section className="flex items-start gap-3 border-l-2 border-[var(--color-brand-accent)] bg-[var(--color-surface-card)] px-4 py-3.5">
+        <Info
+          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-brand-accent)]"
+          aria-hidden="true"
+        />
+        <div className="space-y-1">
+          <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">
+            Nenhum conteúdo clínico publicado nesta especialidade ainda
+          </h2>
+          <p className="text-xs leading-relaxed text-[var(--color-text-secondary)]">
+            {maturity.description} Na política editorial do CLINBASE, nenhum
+            conteúdo médico é exibido sem validação clínica — os capítulos serão
+            publicados somente após revisão humana qualificada e vinculação de
+            fontes científicas e oficiais verificáveis.
+          </p>
+        </div>
+      </section>
+
+      {specialty.plannedFocusTopics &&
+        specialty.plannedFocusTopics.length > 0 && (
+          <section aria-labelledby="topicos-heading" className="space-y-3">
+            <h2
+              id="topicos-heading"
+              className="text-xs font-semibold tracking-[0.12em] text-[var(--color-text-muted)] uppercase"
+            >
+              Tópicos prioritários previstos para curadoria
             </h2>
-            <p className="text-xs leading-relaxed text-[var(--color-text-secondary)]">
-              {maturity.description} Na política editorial do CLINBASE, dados
-              clínicos nunca são preenchidos com textos fictícios — os tópicos
-              aparecerão aqui somente após persistência em banco (Etapa 1.2),
-              revisão humana qualificada (Etapa 1.3) e publicação de{" "}
-              <code className="font-mono text-[11px]">published_snapshot</code>{" "}
-              (Etapa 1.5).
-            </p>
-          </div>
-        </div>
 
-        {specialty.plannedFocusTopics && (
-          <div className="mt-5 border-t border-[var(--color-border-subtle)] pt-4">
-            <p className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--color-text-primary)]">
-              <BookOpen
-                className="h-3.5 w-3.5 text-[var(--color-brand-accent)]"
-                aria-hidden="true"
-              />
-              Tópicos prioritários planejados para curadoria piloto
-            </p>
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {specialty.plannedFocusTopics.map((topic) => (
+            <ol className="divide-y divide-[var(--color-border-subtle)] border-y border-[var(--color-border-subtle)]">
+              {specialty.plannedFocusTopics.map((topic, index) => (
                 <li
                   key={topic}
-                  className="flex items-center justify-between rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-canvas)] px-3.5 py-2.5 text-xs"
+                  className="flex items-center justify-between gap-4 py-3 text-sm"
                 >
-                  <span className="font-medium text-[var(--color-text-primary)]">
-                    {topic}
-                  </span>
-                  <span className="text-[11px] text-[var(--color-text-muted)]">
+                  <div className="flex items-baseline gap-3">
+                    <span className="tabular-clinical font-mono text-xs text-[var(--color-text-muted)]">
+                      0{index + 1}
+                    </span>
+                    <span className="font-medium text-[var(--color-text-primary)]">
+                      {topic}
+                    </span>
+                  </div>
+                  <span className="shrink-0 text-xs text-[var(--color-text-muted)]">
                     Aguardando curadoria
                   </span>
                 </li>
               ))}
-            </ul>
-          </div>
+            </ol>
+          </section>
         )}
-      </section>
     </div>
   );
 }

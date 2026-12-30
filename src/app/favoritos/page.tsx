@@ -10,11 +10,11 @@ export default function FavoritosPage() {
     <ModulePlaceholderPage
       eyebrow="Produtividade Clínica"
       title="Itens Favoritos"
-      description="Acesso rápido às doenças, medicamentos e prescrições salvos pelo usuário autenticado."
-      plannedStage="Etapas 1.2 e 1.7 do MVP"
+      description="Acesso rápido às doenças, medicamentos, prescrições e documentos médicos salvos na sua conta."
+      statusLabel="Disponível em breve"
       details={[
-        "Recurso gratuito disponível mediante cadastro e login (sem exigência de pagamento ou assinatura no MVP).",
-        "Isolamento por titular garantido por ActorContext no servidor e políticas RLS no Supabase.",
+        "Recurso gratuito disponível mediante cadastro e login, sem exigência de assinatura.",
+        "Favoritos privados e isolados por conta, sincronizados entre desktop, tablet e celular.",
       ]}
     />
   );

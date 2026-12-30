@@ -10,11 +10,11 @@ export default function HistoricoPage() {
     <ModulePlaceholderPage
       eyebrow="Produtividade Clínica"
       title="Histórico de Consultas"
-      description="Registro das consultas recentes do usuário autenticado para retomada ágil durante estudos ou atendimentos."
-      plannedStage="Etapas 1.2 e 1.7 do MVP"
+      description="Registro das consultas recentes da sua conta para retomada ágil durante estudos ou atendimentos."
+      statusLabel="Disponível em breve"
       details={[
-        "Disponível exclusivamente para contas autenticadas, com controle de limpeza pelo próprio usuário (LGPD).",
-        "Nenhum dado identificável de pacientes é coletado ou armazenado.",
+        "Disponível para contas autenticadas, com opção de limpeza do histórico a qualquer momento (LGPD).",
+        "Nenhum dado identificável de pacientes é coletado ou armazenado pelo CLINBASE.",
       ]}
     />
   );

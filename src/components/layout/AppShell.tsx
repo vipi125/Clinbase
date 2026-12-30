@@ -90,18 +90,18 @@ export function AppShell({ children }: AppShellProps) {
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Abrir busca global (Ctrl+K)"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-canvas)] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-brand-accent)] hover:text-[var(--color-text-primary)] sm:flex sm:w-full sm:min-w-0 sm:max-w-xl sm:justify-between sm:gap-2 sm:px-3 sm:text-left sm:text-sm sm:text-[var(--color-text-muted)]"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-canvas)] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-strong)] hover:text-[var(--color-text-primary)] sm:flex sm:w-full sm:min-w-0 sm:max-w-lg sm:justify-between sm:gap-2 sm:px-3 sm:text-left sm:text-[13px] sm:text-[var(--color-text-muted)]"
           >
             <span className="flex min-w-0 items-center gap-2">
               <Search
-                className="h-4 w-4 shrink-0 text-[var(--color-text-secondary)]"
+                className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]"
                 aria-hidden="true"
               />
               <span className="hidden truncate sm:inline">
-                Buscar doenças, medicamentos, princípios ativos ou siglas...
+                Buscar doenças, fármacos, princípios ativos ou siglas...
               </span>
             </span>
-            <kbd className="tabular-clinical hidden shrink-0 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--color-text-secondary)] md:inline-block">
+            <kbd className="tabular-clinical hidden shrink-0 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--color-text-muted)] md:inline-block">
               Ctrl K
             </kbd>
           </button>
@@ -114,10 +114,10 @@ export function AppShell({ children }: AppShellProps) {
           <Link
             href="/entrar"
             aria-label="Entrar ou criar conta gratuita"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] px-2.5 text-xs font-medium text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-brand-accent)] hover:bg-[var(--color-surface-subtle)] sm:px-3"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] px-2.5 text-xs font-medium text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-subtle)] sm:px-3"
           >
             <User
-              className="h-3.5 w-3.5 text-[var(--color-brand-accent)]"
+              className="h-3.5 w-3.5 text-[var(--color-text-secondary)]"
               aria-hidden="true"
             />
             <span className="hidden md:inline">Entrar</span>

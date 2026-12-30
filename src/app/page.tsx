@@ -1,16 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import {
-  ArrowRight,
-  BookOpen,
-  CheckCircle2,
-  FileSearch,
-  Lock,
-  Shield,
-  Sparkles,
-} from "lucide-react";
-import { ClinbaseLogo } from "@/components/brand/ClinbaseLogo";
-import { HeroSearchButton } from "@/components/home/HeroSearchButton";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 import {
   INITIAL_SPECIALTIES,
   MATURITY_LABELS,
@@ -19,172 +9,162 @@ import {
 
 export default function HomePage() {
   const pilotSpecialties = INITIAL_SPECIALTIES.filter((item) => item.isPilot);
+  const maturityEntries = Object.entries(MATURITY_LABELS);
 
   return (
-    <div className="space-y-10">
-      {/* Cabeçalho Institucional Editorial (Proposta A) */}
-      <section className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] p-6 sm:p-8 lg:p-10">
-        <div className="max-w-3xl space-y-5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <ClinbaseLogo variant="full" />
-            <span className="rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-brand-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-brand-accent-foreground)]">
-              MVP v0.1 · Etapa 1.1
-            </span>
-          </div>
+    <div className="space-y-12 pb-4">
+      {/* Abertura Editorial (sem card SaaS encaixotado, sem duplicação de logo/busca) */}
+      <header className="space-y-5 border-b border-[var(--color-border-subtle)] pb-8 pt-1">
+        <p className="text-[11px] font-semibold tracking-[0.14em] text-[var(--color-brand-accent)] uppercase">
+          Plataforma brasileira de conhecimento clínico e terapêutico
+        </p>
 
-          <h1 className="text-3xl font-bold tracking-tight text-[var(--color-brand-primary)] sm:text-4xl">
-            Conhecimento clínico.
-            <br />
-            <span className="text-[var(--color-brand-accent)]">
-              Decisões mais fundamentadas.
-            </span>
-          </h1>
+        <h1 className="max-w-3xl text-3xl font-bold tracking-[-0.025em] leading-[1.14] text-[var(--color-brand-primary)] sm:text-[40px]">
+          Conhecimento clínico.
+          <br />
+          Decisões mais fundamentadas.
+        </h1>
 
-          <p className="max-w-2xl text-sm leading-relaxed text-[var(--color-text-secondary)] sm:text-base">
-            Plataforma brasileira de conhecimento clínico e terapêutico
-            desenhada para estudantes de Medicina, internos, residentes, médicos
-            generalistas e especialistas. Informação médica organizada em blocos
-            estruturados, farmacologia independente, prescrições copiáveis e
-            rastreabilidade integral por fontes oficiais e científicas.
-          </p>
+        <p className="max-w-2xl text-[15px] leading-relaxed text-[var(--color-text-secondary)]">
+          Base integrada para estudantes de Medicina, internos, residentes,
+          generalistas e especialistas — reunindo biblioteca clínica
+          estruturada, farmacologia, prescrições, acesso ao SUS e documentos
+          médicos com rastreabilidade editorial.
+        </p>
 
-          <div className="pt-1">
-            <HeroSearchButton />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs text-[var(--color-text-secondary)]">
-            <span className="inline-flex items-center gap-1.5">
-              <CheckCircle2
-                className="h-3.5 w-3.5 text-[var(--color-brand-accent)]"
-                aria-hidden="true"
-              />
-              Consulta pública gratuita a conteúdos selecionados
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Shield
-                className="h-3.5 w-3.5 text-[var(--color-brand-accent)]"
-                aria-hidden="true"
-              />
-              Revisão humana obrigatória e histórico imutável
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Lock
-                className="h-3.5 w-3.5 text-[var(--color-brand-accent)]"
-                aria-hidden="true"
-              />
-              Sem armazenamento de dados de pacientes
-            </span>
-          </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-1 text-xs text-[var(--color-text-muted)]">
+          <span>Consulta pública a conteúdos selecionados</span>
+          <span aria-hidden="true" className="opacity-40">
+            ·
+          </span>
+          <span>Revisão humana obrigatória</span>
+          <span aria-hidden="true" className="opacity-40">
+            ·
+          </span>
+          <span>Zero armazenamento de dados de pacientes</span>
         </div>
-      </section>
+      </header>
 
-      {/* Especialidades-Piloto & Transparência Editorial */}
+      {/* Seção 1 — Índice das Especialidades Iniciais (4 piloto) */}
       <section aria-labelledby="piloto-heading" className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <p className="text-xs font-semibold tracking-wider text-[var(--color-brand-accent)] uppercase">
-              Foco Piloto do MVP
+            <p className="text-[11px] font-semibold tracking-[0.12em] text-[var(--color-text-muted)] uppercase">
+              Biblioteca Clínica
             </p>
             <h2
               id="piloto-heading"
-              className="text-xl font-bold tracking-tight text-[var(--color-brand-primary)]"
+              className="mt-1 text-lg font-semibold tracking-[-0.015em] text-[var(--color-brand-primary)] sm:text-xl"
             >
               Especialidades-piloto cadastradas
             </h2>
           </div>
+
           <Link
             href="/biblioteca"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-brand-accent)] hover:underline"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-accent)] transition-opacity hover:opacity-80"
           >
             Ver todas as {INITIAL_SPECIALTIES.length} especialidades
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
-          {pilotSpecialties.map((specialty) => (
-            <Link
-              key={specialty.slug}
-              href={`/biblioteca/${specialty.slug}`}
-              className="group flex flex-col justify-between rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] p-5 transition-colors hover:border-[var(--color-brand-accent)]"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--color-brand-accent-soft)] text-[var(--color-brand-accent-foreground)]">
-                    <BookOpen className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <span className="rounded-full bg-[var(--color-surface-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--color-text-secondary)]">
-                    {MATURITY_LABELS[specialty.maturity].label}
-                  </span>
-                </div>
+        <div className="grid divide-y divide-[var(--color-border-subtle)] border-y border-[var(--color-border-subtle)] md:grid-cols-2 md:divide-y-0">
+          {pilotSpecialties.map((specialty, index) => {
+            const isRightCol = index % 2 === 1;
+            const isSecondRow = index >= 2;
 
-                <div>
-                  <h3 className="text-base font-semibold text-[var(--color-brand-primary)] group-hover:text-[var(--color-brand-accent)]">
-                    {specialty.name}
-                  </h3>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--color-text-secondary)]">
-                    Estrutura pronta para receber conteúdos-piloto revisados com
-                    fontes primárias nas Etapas 1.3–1.5 (doenças, farmacologia,
-                    protocolos e prescrições).
-                  </p>
-                </div>
-
-                {specialty.plannedFocusTopics && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {specialty.plannedFocusTopics.map((topic) => (
+            return (
+              <Link
+                key={specialty.slug}
+                href={`/biblioteca/${specialty.slug}`}
+                className={`group flex flex-col justify-between gap-3 py-5 transition-colors hover:bg-[var(--color-surface-card)]/70 ${
+                  isRightCol
+                    ? "md:border-l md:border-[var(--color-border-subtle)] md:pl-7"
+                    : "md:pr-7"
+                } ${
+                  isSecondRow
+                    ? "md:border-t md:border-[var(--color-border-subtle)]"
+                    : ""
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h3 className="text-base font-semibold text-[var(--color-brand-primary)] transition-colors group-hover:text-[var(--color-brand-accent)]">
+                      {specialty.name}
+                    </h3>
+                    <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--color-text-muted)]">
                       <span
-                        key={topic}
-                        className="rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-canvas)] px-2 py-0.5 text-[11px] text-[var(--color-text-secondary)]"
-                      >
-                        {topic}
-                      </span>
-                    ))}
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 rounded-full bg-[var(--color-border-strong)]"
+                      />
+                      {MATURITY_LABELS[specialty.maturity].label}
+                    </span>
                   </div>
-                )}
-              </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-[var(--color-border-subtle)] pt-3 text-xs font-medium text-[var(--color-brand-accent)]">
-                <span>Abrir estrutura</span>
-                <ArrowRight
-                  className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
-                  aria-hidden="true"
-                />
-              </div>
-            </Link>
-          ))}
+                  {specialty.plannedFocusTopics &&
+                  specialty.plannedFocusTopics.length > 0 ? (
+                    <p className="text-xs leading-relaxed text-[var(--color-text-secondary)]">
+                      {specialty.plannedFocusTopics.join(" · ")}
+                    </p>
+                  ) : (
+                    <p className="text-xs leading-relaxed text-[var(--color-text-secondary)]">
+                      Doenças, farmacologia, protocolos terapêuticos e
+                      prescrições em preparação editorial.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-[var(--color-text-muted)]">
+                  <span>Acessar estrutura</span>
+                  <ArrowUpRight
+                    className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--color-brand-accent)]"
+                    aria-hidden="true"
+                  />
+                </div>
+              </Link>
+            );
+          })}
         </div>
       </section>
 
-      {/* Arquitetura dos 8 Módulos */}
+      {/* Seção 2 — Índice Editorial dos 8 Módulos (2 colunas limpas) */}
       <section aria-labelledby="modulos-heading" className="space-y-4">
         <div>
-          <p className="text-xs font-semibold tracking-wider text-[var(--color-brand-accent)] uppercase">
-            Visão Estrutural Preservada
+          <p className="text-[11px] font-semibold tracking-[0.12em] text-[var(--color-text-muted)] uppercase">
+            Arquitetura da Plataforma
           </p>
           <h2
             id="modulos-heading"
-            className="text-xl font-bold tracking-tight text-[var(--color-brand-primary)]"
+            className="mt-1 text-lg font-semibold tracking-[-0.015em] text-[var(--color-brand-primary)] sm:text-xl"
           >
             Os {PLATFORM_MODULES.length} módulos integrados do CLINBASE
           </h2>
         </div>
 
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <ol className="grid gap-x-10 border-t border-[var(--color-border-subtle)] md:grid-cols-2">
           {PLATFORM_MODULES.map((mod) => {
-            const cardInner = (
-              <div className="flex h-full flex-col justify-between rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] p-4 transition-colors hover:border-[var(--color-border-strong)]">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="tabular-clinical font-mono text-[11px] font-semibold text-[var(--color-brand-accent)]">
-                      {mod.code}
-                    </span>
-                    <span className="rounded bg-[var(--color-surface-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-text-secondary)]">
-                      {mod.phaseLabel}
+            const inner = (
+              <div className="flex items-start gap-4 border-b border-[var(--color-border-subtle)] py-4">
+                <span className="tabular-clinical mt-0.5 shrink-0 font-mono text-xs font-semibold text-[var(--color-brand-accent)]">
+                  {mod.code}
+                </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h3 className="text-sm font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-brand-accent)]">
+                      {mod.title}
+                    </h3>
+                    <span className="shrink-0 text-[11px] text-[var(--color-text-muted)]">
+                      {mod.href ? (
+                        <span className="inline-flex items-center gap-1 text-[var(--color-text-secondary)] group-hover:text-[var(--color-brand-accent)]">
+                          {mod.phaseLabel}
+                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                        </span>
+                      ) : (
+                        mod.phaseLabel
+                      )}
                     </span>
                   </div>
-                  <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                    {mod.title}
-                  </h3>
                   <p className="text-xs leading-relaxed text-[var(--color-text-secondary)]">
                     {mod.summary}
                   </p>
@@ -192,62 +172,70 @@ export default function HomePage() {
               </div>
             );
 
-            return mod.href ? (
-              <Link key={mod.code} href={mod.href} className="block h-full">
-                {cardInner}
-              </Link>
-            ) : (
-              <div key={mod.code} className="h-full">
-                {cardInner}
-              </div>
+            return (
+              <li key={mod.code}>
+                {mod.href ? (
+                  <Link href={mod.href} className="group block">
+                    {inner}
+                  </Link>
+                ) : (
+                  <div>{inner}</div>
+                )}
+              </li>
             );
           })}
-        </div>
+        </ol>
       </section>
 
-      {/* Estados de Maturidade Editorial */}
+      {/* Seção 3 — Governança Clínica: 4 Estados de Maturidade (faixa limpa, sem card-in-card e sem Sparkles) */}
       <section
         aria-labelledby="maturidade-heading"
-        className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] p-5 sm:p-6"
+        className="space-y-4 border-t border-[var(--color-border-subtle)] pt-8"
       >
-        <div className="flex items-center gap-2.5">
-          <FileSearch
-            className="h-4 w-4 text-[var(--color-brand-accent)]"
-            aria-hidden="true"
-          />
+        <div className="max-w-2xl space-y-1.5">
+          <p className="text-[11px] font-semibold tracking-[0.12em] text-[var(--color-text-muted)] uppercase">
+            Governança Editorial
+          </p>
           <h2
             id="maturidade-heading"
-            className="text-sm font-semibold text-[var(--color-brand-primary)]"
+            className="text-base font-semibold text-[var(--color-brand-primary)]"
           >
-            Governança clínica: diferenciação de maturidade de conteúdo
+            Diferenciação de maturidade do conteúdo clínico
           </h2>
+          <p className="text-xs leading-relaxed text-[var(--color-text-secondary)]">
+            Nenhum conteúdo é apresentado como validado apenas por estar
+            cadastrado. Toda informação terapêutica exige fonte identificável,
+            data e revisão humana qualificada antes da publicação.
+          </p>
         </div>
-        <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-text-secondary)]">
-          Nenhum conteúdo clínico é apresentado como validado apenas por estar
-          cadastrado. Toda informação terapêutica exige fonte identificável,
-          data e revisão humana qualificada antes da publicação.
-        </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {Object.entries(MATURITY_LABELS).map(([key, meta]) => (
-            <div
-              key={key}
-              className="rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-canvas)] p-3"
-            >
-              <div className="flex items-center gap-1.5">
-                <Sparkles
-                  className="h-3.5 w-3.5 text-[var(--color-brand-accent)]"
-                  aria-hidden="true"
-                />
-                <p className="text-xs font-semibold text-[var(--color-text-primary)]">
-                  {meta.label}
+
+        <ol className="grid gap-5 pt-2 sm:grid-cols-2 lg:grid-cols-4">
+          {maturityEntries.map(([key, meta], index) => {
+            const isPublished = key === "published";
+            return (
+              <li
+                key={key}
+                className={`border-t-2 pt-3 ${
+                  isPublished
+                    ? "border-[var(--color-brand-accent)]"
+                    : "border-[var(--color-border-subtle)]"
+                }`}
+              >
+                <div className="flex items-baseline gap-2">
+                  <span className="tabular-clinical font-mono text-[11px] text-[var(--color-text-muted)]">
+                    0{index + 1}
+                  </span>
+                  <p className="text-xs font-semibold text-[var(--color-text-primary)]">
+                    {meta.label}
+                  </p>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-text-secondary)]">
+                  {meta.description}
                 </p>
-              </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-[var(--color-text-secondary)]">
-                {meta.description}
-              </p>
-            </div>
-          ))}
-        </div>
+              </li>
+            );
+          })}
+        </ol>
       </section>
     </div>
   );

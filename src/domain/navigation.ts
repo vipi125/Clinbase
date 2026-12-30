@@ -239,64 +239,64 @@ export const INITIAL_SPECIALTIES: SpecialtyNavNode[] = [
 
 export const PLATFORM_MODULES: PlatformModuleMeta[] = [
   {
-    code: "Módulo 01",
+    code: "01",
     title: "Biblioteca Clínica",
     summary:
       "Doenças e síndromes organizadas em blocos estruturados, copiáveis e hierárquicos por especialidade.",
-    phaseLabel: "MVP · Etapa 1.5",
+    phaseLabel: "Em curadoria",
     href: "/biblioteca",
   },
   {
-    code: "Módulo 02",
+    code: "02",
     title: "Farmacologia",
     summary:
       "Fichas farmacológicas independentes com DCB, apresentações, posologias, ajustes, interações e requisitos de receituário.",
-    phaseLabel: "MVP · Etapa 1.6",
+    phaseLabel: "Em curadoria",
     href: "/medicamentos",
   },
   {
-    code: "Módulo 03",
+    code: "03",
     title: "Prescrição Médica",
     summary:
       "Modelos por contexto assistencial diferenciando dose por administração, diária, por peso e máxima.",
-    phaseLabel: "MVP · Etapa 1.6",
+    phaseLabel: "Em curadoria",
     href: "/prescricoes",
   },
   {
-    code: "Módulo 04",
+    code: "04",
     title: "Protocolos e Diretrizes",
     summary:
       "Comparação estruturada entre 1ª linha, 2ª linha, alternativas, alergias, falhas terapêuticas e casos refratários.",
-    phaseLabel: "MVP · Etapa 1.5",
+    phaseLabel: "Em curadoria",
     href: "/biblioteca",
   },
   {
-    code: "Módulo 05",
+    code: "05",
     title: "SUS e Particulares",
     summary:
       "Classificação qualificada (CBAF, CESAF, CEAF/PCDT, Hospitalar), exibida apenas com fonte oficial verificada.",
-    phaseLabel: "Estrutura no MVP · Expansão Fase 2",
+    phaseLabel: "Em breve",
   },
   {
-    code: "Módulo 06",
+    code: "06",
     title: "Inteligência Econômica",
     summary:
       "Faixas regionais de preço separadas do teto CMED, exibidas apenas quando houver dados reais e autorizados.",
-    phaseLabel: "Estrutura no MVP · Integração Fase 3",
+    phaseLabel: "Planejado",
   },
   {
-    code: "Módulo 07",
+    code: "07",
     title: "Fontes e Versionamento",
     summary:
-      "Rastreabilidade obrigatória, snapshots imutáveis, histórico de revisões e publicação exclusivamente humana.",
-    phaseLabel: "MVP · Etapas 1.3–1.4",
+      "Rastreabilidade obrigatória, histórico imutável de versões e publicação exclusivamente após revisão médica.",
+    phaseLabel: "Em implantação",
   },
   {
-    code: "Módulo 08",
+    code: "08",
     title: "Documentos Médicos",
     summary:
       "Orientações oficiais versionadas para receituários, atestados, LME/CEAF, relatórios judiciais e Declaração de Óbito.",
-    phaseLabel: "MVP · Etapa 1.8",
+    phaseLabel: "Em curadoria",
     href: "/documentos",
   },
 ];
