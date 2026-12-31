@@ -81,23 +81,30 @@ Mantido separado das tabelas clínicas, com transações próprias obrigatórias
 - **`auth.auth_accounts`:** `id` (PK), `user_id` (FK → `auth.auth_users.id`, on delete cascade), `account_id`, `provider_id`, `password_hash` (nullable), `access_token`, `refresh_token`, `expires_at`, `created_at`, `updated_at`.
 - **`auth.auth_verifications`:** `id` (PK), `identifier`, `value`, `expires_at`, `created_at`, `updated_at`.
 
-### 4.2 Perfil Profissional e Permissões (`public.profiles`)
+### 4.2 Perfil do Usuário, Localização Padrão e Interesses (`public.profiles` + `public.profile_specialty_interests`)
 
-#### `profiles`
-Estende `auth.auth_users` com autodeclaração profissional, localização geográfica configurável pelo usuário (independente da região do banco) e preferência de tema `[Fundador]`.
-- `id` (`text`/`uuid`, PK, FK → `auth.auth_users.id`, on delete cascade — com estratégia de anonimização controlada se o usuário tiver histórico editorial sob LGPD)
-- `full_name` (`text`, not null)
-- `role` (`enum`: `reader`, `editor`, `clinical_reviewer`, `admin`, default `reader`) — **protegida por trigger `BEFORE UPDATE` + RLS contra auto-alteração**
-- `professional_category` (`enum`: `student`, `intern`, `resident`, `physician`, nullable) — **autodeclarada; nunca exibida ou tratada como verificação profissional**
-- `specialty_interest` (`text`, nullable)
-- `state_uf` (`char(2)`, nullable — sem UF padrão fixa; configurada pelo usuário)
-- `city_name` (`text`, nullable)
-- `ibge_city_code` (`varchar(7)`, nullable)
-- *(Evolução planejada via migração Expand/Contract futura — não criada na Etapa 1.2):* `postal_code` (`char(8)` / `varchar(8)`, CEP normalizado com 8 dígitos, nullable) para completar a configuração padrão por **CEP, município e UF** (alterável a qualquer momento nas configurações da conta; consultas temporárias com outra localização **não** sobrescrevem este registro; geolocalização automática futura será estritamente opt-in mediante autorização do usuário)
+#### `profiles` *(expandida na migração `0004` via estratégia Expand/Contract)*
+Estende `auth.auth_users` com informações pessoais opcionais, localização geográfica padrão da conta (independente da região do banco e da localização temporária de pesquisa de preços), autodeclaração profissional não verificada e preferências `[Fundador]`.
+- `id` (`text`, PK, FK → `auth.auth_users.id`, on delete cascade)
+- `full_name` (`text`, not null), `display_name` (`text`, nullable), `country_code` (`char(2)`, not null, default `'BR'`, CHECK `^[A-Z]{2}$`), `preferred_language` (`varchar(16)`, not null, default `'pt-BR'`)
+- `role` (`enum`: `reader`, `editor`, `clinical_reviewer`, `admin`, default `reader`) — **protegida por trigger `BEFORE UPDATE` + `FORCE RLS` contra auto-alteração**
+- `professional_category` (`enum`: `student`, `intern`, `physician`, `resident`, `specialist_physician`, `other_health_professional`, `other`, nullable) — **autodeclarada; nunca exibida ou tratada como verificação profissional**
+- `education_institution` (`text`, nullable), `course_name` (`text`, nullable), `education_stage` (`text`, nullable), `residency_institution` (`text`, nullable)
+- `primary_specialty_id` (`uuid`, nullable, FK → `public.specialties.id`, `ON DELETE SET NULL`)
+- `crm_uf` (`char(2)`, nullable, CHECK `^[A-Z]{2}$`), `crm_number` (`varchar(20)`, nullable — opcional, permitido apenas para categorias médicas, nunca exigido de estudantes/não médicos)
+- `specialty_interest` (`text`, nullable — campo legado preservado durante Expand/Contract)
+- `postal_code` (`varchar(8)`, nullable, CHECK `^[0-9]{8}$` — CEP normalizado), `state_uf` (`char(2)`, nullable, CHECK `^[A-Z]{2}$`), `city_name` (`text`, nullable), `neighborhood` (`text`, nullable), `ibge_city_code` (`varchar(7)`, nullable) — **localização padrão da conta**; consultas temporárias de preços usam contexto efêmero e **não** sobrescrevem este registro
+- `interested_modules` (`text[]`, not null, default `'{}'`, CHECK allow-list com os 7 módulos oficiais)
+- `onboarding_completed_at` (`timestamptz`, nullable — controle não bloqueante da personalização inicial)
 - `theme_preference` (`enum`: `system`, `light`, `dark`, default `system`)
-- `accepted_terms_at` (`timestamptz`, nullable)
-- `anonymized_at` (`timestamptz`, nullable — suporte à eliminação/anonimização legal LGPD sem quebrar integridade histórica de auditoria)
-- `created_at`, `updated_at` (`timestamptz`)
+- `accepted_terms_at` (`timestamptz`, nullable), `anonymized_at` (`timestamptz`, nullable — suporte LGPD), `created_at`, `updated_at` (`timestamptz`)
+
+#### `profile_specialty_interests` *(criada na migração `0004` com `FORCE ROW LEVEL SECURITY`)*
+Associa o usuário a múltiplas especialidades de interesse entre todas as especialidades cadastradas em `public.specialties` (sem limitar às 4 áreas de validação inicial).
+- `profile_id` (`text`, FK → `public.profiles.id`, `ON DELETE CASCADE`)
+- `specialty_id` (`uuid`, FK → `public.specialties.id`, `ON DELETE CASCADE`)
+- `created_at` (`timestamptz`, default `now()`)
+- PK composta `(profile_id, specialty_id)`; `REVOKE ALL FROM PUBLIC, clinbase_auth`; `GRANT SELECT, INSERT, DELETE TO clinbase_app`; políticas `FORCE RLS` restringem acesso exclusivamente ao próprio titular (`profile_id = current_actor_id()`) ou `admin`.
 
 ---
 
@@ -293,3 +300,22 @@ Todas as tabelas do schema `public` utilizam `ENABLE ROW LEVEL SECURITY` + `FORC
 | **`profiles`** | Bloqueado (`DENY`) | `SELECT`/`UPDATE` apenas onde `id = current_setting('app.actor_id', true)` (trigger impede alterar `role`) | Mesmo isolamento próprio | `admin` pode consultar e alterar `role` de terceiros (auditado em `audit_logs`) |
 | **`user_favorites`, `user_history`** | Bloqueado (`DENY`) | `SELECT`/`INSERT`/`DELETE` apenas onde `user_id = current_setting('app.actor_id', true)` | Mesmo isolamento por titular | Mesmo isolamento por titular |
 | **`audit_logs`, `editorial_impact_alerts`** | Bloqueado (`DENY`) | Bloqueado (`DENY`) | `SELECT` em `editorial_impact_alerts` | `SELECT` + resolução em `editorial_impact_alerts`; `audit_logs` append-only |
+| **`source_organizations`, `source_organization_specialties`** | `SELECT` (apenas ativas) | `SELECT` (apenas ativas) | `SELECT` | `SELECT`, `INSERT`, `UPDATE` (gerido por `clinical_reviewer`/`admin`) |
+| **`clinical_claims`, `claim_source_links`, `brazilian_applicability_assessments`** | `SELECT` apenas de doença `published` (`public_selected`) | `SELECT` de doença `published` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` apenas em rascunho não publicado | `SELECT`, `INSERT`, `UPDATE`, `DELETE` (congelados no `published_snapshot` ao publicar) |
+| **`rename_entries`** | `SELECT` apenas `verification_status = 'verified'` | `SELECT` apenas `verified` | `SELECT` e `INSERT` (`pending_verification`) | `SELECT`, `INSERT`, `UPDATE` e aprovação documental |
+| **`guideline_algorithms`** | `SELECT` apenas `is_clinically_reviewed = true` | `SELECT` apenas `is_clinically_reviewed = true` | `SELECT`, `INSERT`, `UPDATE` (rascunho não revisado) | `SELECT`, `INSERT`, `UPDATE`, aprovação (`is_clinically_reviewed`) |
+| **`source_verification_logs`** | `SELECT` (transparência documental) | `SELECT` | `SELECT` + `INSERT` (append-only; `REVOKE UPDATE, DELETE` + trigger imutável) | `SELECT` + `INSERT` (append-only; `UPDATE`/`DELETE` bloqueados no banco) |
+| **`scientific_monitoring_events`** | Bloqueado (`DENY`) | Bloqueado (`DENY`) | `SELECT` + `INSERT` (abertura de alerta) | `SELECT`, `INSERT`, `UPDATE` (verificação, impacto e resolução; nunca publica automaticamente) |
+
+---
+
+## 9. Camada de Inteligência Científica, Evidências e Integração SUS (Migração `0006`)
+
+A migração `0006_scientific_intelligence_and_sus.sql` expande `public.sources` de forma retrocompatível (identificadores `pmid`, `pmcid`, `nct_id`, `issn`, `isbn`, `scope`, `evidence_category`, `journal_or_publisher`, `volume`, `issue`, `pages`, `verification_status`, `last_verified_at`, `superseded_by_source_id`, `retraction_note`, `evidence_appraisal`) e introduz 9 novas tabelas sob `ENABLE` e `FORCE ROW LEVEL SECURITY` (zero `SECURITY DEFINER`):
+- `source_organizations` e `source_organization_specialties`: catálogo de sociedades médicas, periódicos, bases de indexação e instâncias oficiais brasileiras/SUS vinculadas às 29 especialidades.
+- `clinical_claims` e `claim_source_links`: rastreabilidade exata por passagem na fonte (`document_page`, `viewer_page`, `section_label`, `subsection_label`, `paragraph_label`, `recommendation_number`, `table_label`, `figure_label`, `supplement_label`, `line_reference`, `deep_link_url`, `locator_instructions`, `precision`).
+- `brazilian_applicability_assessments`: camada dedicada separando evidência internacional, sociedade brasileira, protocolo MS/PCDT, registro ANVISA, incorporação SUS/CONITEC e disponibilidade prática (8 estados de alinhamento).
+- `rename_entries`: consulta estruturada da RENAME (CBAF, CESAF, CEAF, Hospitalar) com exigência de verificação documental.
+- `guideline_algorithms`: algoritmos/fluxogramas com controle de origem (`authorized_original`, `external_link`, `clinbase_editorial_adaptation`, `didactic_flowchart`), revisão clínica e restrição de download/impressão (`allow_download_print`).
+- `source_verification_logs`: trilha imutável append-only de verificações documentais reais (HTTP/DOI) separada da revisão clínica.
+- `scientific_monitoring_events`: fila de monitoramento científico (`Detecção → Verificação → Análise de impacto → Alerta editorial → Revisão humana`) com 5 níveis de impacto, deduplicação (`dedup_key`) e proibição absoluta de publicação automática.

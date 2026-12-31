@@ -78,3 +78,13 @@ Toda fonte cadastrada deve conter:
 1. **Nunca publicar** conteúdo novo ou alterações terapêuticas automaticamente sem revisão e aprovação humana qualificada.
 2. **Nunca apresentar** texto gerado por IA ao usuário final como se fosse uma diretriz oficial ou conduta validada.
 3. **Nunca fabricar** doses, ajustes renais, interações ou referências bibliográficas.
+
+---
+
+## 6. Inteligência Científica, Citações, Aplicabilidade Brasileira e Direitos de Algoritmos *(Atualização v1.3)*
+
+- **Catálogo verificado nas 29 especialidades:** Organizações científicas (sociedades nacionais/internacionais, periódicos, bases como PubMed, Europe PMC, Cochrane, Crossref, ClinicalTrials.gov, WHO ICTRP, OpenAlex e instâncias brasileiras/SUS como MS, CONITEC, ANVISA, RENAME, DATASUS, BVS/BIREME, Fiocruz, INCA e CFM) são cadastradas inicialmente como `pending_verification` e somente promovidas a `verified` após checagem HTTP/DOI real gravada em `source_verification_logs`.
+- **Rastreabilidade exata e honestidade documental:** Toda vinculação entre afirmação clínica e fonte (`claim_source_links`) diferencia `exact`, `partial` e `unverified`, preservando página do documento, página do PDF, seção, subseção, parágrafo, número da recomendação, tabela, figura, suplemento e referência de linhas sem jamais inventar localizações ausentes.
+- **Motor de citação padronizado:** Toda referência científica oferece formatação automática **ABNT (NBR 6023)** e **Vancouver (ICMJE)** utilizando exclusivamente metadados efetivamente registrados, além de exibir `Última verificação documental` separada da data de revisão clínica.
+- **Aplicabilidade Brasileira obrigatória:** A plataforma diferencia explicitamente evidência científica internacional, recomendação de sociedade brasileira, protocolo MS/PCDT, registro sanitário na ANVISA, incorporação SUS/CONITEC e disponibilidade prática local (8 estados de alinhamento e avisos contextuais oficiais). Registro na ANVISA nunca equivale a incorporação no SUS, e incorporação no SUS nunca equivale a disponibilidade física imediata.
+- **Algoritmos e fluxogramas:** Toda peça visual declara sua origem (`authorized_original`, `external_link`, `clinbase_editorial_adaptation` ou `didactic_flowchart`), controla download/impressão conforme licença (`allow_download_print`) e exibe o aviso obrigatório `"Adaptação editorial CLINBASE — não é reprodução oficial do documento original."` sempre que se tratar de adaptação editorial.

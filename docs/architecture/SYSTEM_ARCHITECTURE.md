@@ -114,6 +114,8 @@ Toda consulta ou escrita nas tabelas clínicas executa obrigatoriamente dentro d
    - Se autenticado → lê `profiles.role` diretamente do PostgreSQL e retorna `{ kind: 'authenticated', actorId, role }`.
 2. `role` e `actorId` **jamais** são lidos de body, query params, headers do cliente ou cookies não verificados.
 3. A configuração do Better Auth no Cloudflare Workers usa `cf-connecting-ip` para auditoria/rate limit e segredos armazenados exclusivamente como **Wrangler/Cloudflare Secrets**.
+4. **Transporte transacional de e-mail (verificação e recuperação de senha):** desacoplado em `src/auth/email-transport.ts`, pronto para provedor HTTPS (`RESEND_API_KEY` + `EMAIL_FROM` via segredos em produção) com controle de frequência de reenvio (`cooldown` de 60s), falha fechada em erros de entrega (nunca simulando sucesso) e, exclusivamente em desenvolvimento local sem provedor configurado, captura segura autenticada restrita ao próprio titular (`/api/dev/mail-outbox`, retornando `404` em produção e sem exibir tokens em páginas públicas).
+5. **Privacidade do perfil e separação de localização:** `public.profiles` e `public.profile_specialty_interests` operam sob `FORCE RLS` garantindo isolamento estrito entre usuários (`GET/PATCH /api/account/profile` validados com Zod allow-list estrita e `requireAuthenticatedActor`). A consulta assistida de CEP (`/api/location/cep/[cep]`) usa fontes públicas brasileiras sem armazenar dados temporários e sem inventar dados em falha; a localização padrão salva no perfil permanece separada da localização temporária utilizada em consultas futuras de preços regionais.
 
 ### 6.3 Separação de Credenciais (Zero Credencial Administrativa no Worker)
 - **`clinbase_migrator` (`DIRECT_DATABASE_URL`):** owner do banco, usada **apenas** no CLI local de desenvolvimento ou no pipeline CI/CD de migrações. **Proibido** configurar `DIRECT_DATABASE_URL` ou credenciais de `clinbase_migrator` no Cloudflare Worker.
@@ -182,6 +184,7 @@ flowchart LR
   - **Criar/editar rascunhos:** `editor`, `clinical_reviewer`, `admin`.
   - **Inserir novas versões em `content_versions` e publicá-las (`published_version_id`):** exclusivamente **`clinical_reviewer` e `admin`** (nunca `editor` sozinho, nunca `reader`, nunca `anon`, nunca IA autônoma).
 - **Conteúdo do `published_snapshot` (JSONB imutável):** captura seções de doenças, linhas terapêuticas, medicamentos e apresentações, posologias/ajustes, `medication_dispensing_rules`, prescrições/itens, guias de documentos médicos e referências resolvidas **com os IDs das versões específicas vigentes no instante da publicação**. Atualizações futuras em um medicamento não alteram retroativamente snapshots publicados e geram alertas em `editorial_impact_alerts`.
+- **Leitura estrita de capítulos publicados (`/biblioteca/[slug]/[diseaseSlug]` e `GET /api/library/[slug]/[diseaseSlug]`):** implementada em `src/services/library/chapter-service.ts` + `snapshot.ts` sobre `getServerActorContext()` e `withActorTransaction()` via `HYPERDRIVE` (`clinbase_app` + `FORCE RLS`). A leitura consome exclusivamente `public.content_versions.published_snapshot` via `published_version_id`, nunca consultando `disease_sections` ou `therapeutic_lines` operacionais; bloqueia `is_demo_placeholder = true` em produção; retorna estado controlado `invalid_snapshot` (`503`) em snapshot corrompido; retorna `requires_auth` (`401`, `Cache-Control: no-store`, `robots: noindex` e zero vazamento de metadados/conteúdo) quando o acesso anônimo encontra conteúdo restrito; e preserva **HTTP `404` real** nos cabeçalhos das rotas dinâmicas `/biblioteca/[slug]` e `/biblioteca/[slug]/[diseaseSlug]` (sem `loading.tsx` no segmento dinâmico provocando streaming `HTTP 200` antes de `notFound()`).
 - **Restauração (rollback):** carrega o snapshot anterior como rascunho (`restored_from_version_id`), preserva 100% do histórico e exige nova revisão e publicação formal (`vN+1`).
 
 ### 7.2 Limites da Imutabilidade no Banco e Procedimento de Manutenção Excepcional
@@ -241,3 +244,16 @@ Mantida integralmente a estratégia da v1.2.1 sobre PostgreSQL (`Neon aws-sa-eas
   - **Camada 2 (Independência de provedor):** rotina semanal automatizada de `pg_dump` criptografado salvo em bucket privado no **Cloudflare R2** com política de retenção.
   - **Teste de restauração (trimestral):** restauração validada em ambiente efêmero isolado (destruído imediatamente após o teste — nunca reaproveitado como `dev` ou `staging`, mantendo a regra de não copiar produção para ambientes de desenvolvimento).
   - **Contingência de lock-in:** PostgreSQL padrão + migrações SQL Drizzle + Next.js padrão (OpenNext) + Better Auth open-source permitem migrar tanto o banco quanto a hospedagem sem reescrever o produto.
+
+---
+
+## 10. Arquitetura da Camada de Inteligência Científica, Evidências e SUS
+
+- **Separação estrita de três estágios:**
+  1. **Descoberta bibliográfica (`src/services/evidence/discovery-service.ts`):** consulta assistida via APIs oficiais (Crossref, PubMed E-utilities, Europe PMC, ClinicalTrials.gov v2 e OpenAlex) sem importar ou publicar conteúdo automaticamente.
+  2. **Verificação documental real (`POST /api/admin/sources/[id]/verify` e `scripts/db/verify-catalog-urls.mjs`):** checagem HTTP/Crossref com proteção SSRF (bloqueio de localhost, loopback, IPs privados e esquemas não HTTP(S)), gravando histórico imutável em `public.source_verification_logs` (`last_verified_at` distinto de `last_reviewed_at`).
+  3. **Revisão clínica e congelamento em snapshot (`publishDisease`):** afirmações rastreáveis (`clinical_claims` + `claim_source_links`), avaliações de aplicabilidade brasileira (`brazilian_applicability_assessments`) e algoritmos revisados (`guideline_algorithms`) são congelados de forma imutável dentro do `published_snapshot` ao publicar cada versão do capítulo.
+- **Superfícies de acesso:**
+  - **Consulta pública/autenticada (`/evidencias` e `GET /api/evidence/search`):** busca por especialidade (29 especialidades), organização, escopo, categoria de evidência, fontes com formatação **ABNT (NBR 6023)** e **Vancouver (ICMJE)**, RENAME verificada e visualizador de algoritmos com zoom e controle de licença.
+  - **Leitor do capítulo (`/biblioteca/[slug]/[diseaseSlug]`):** exibe seção integrada de Aplicabilidade Brasileira, Afirmações com localização exata, Algoritmos e Referências com cópia ABNT/Vancouver lidos exclusivamente do `published_snapshot`.
+  - **Painel editorial (`/admin/fontes`, `/admin/evidencias`, `/admin/sus`, `/admin/monitoramento`):** operado exclusivamente via `ActorContext` + `withActorTransaction` + `FORCE RLS`, sem alteração automática de capítulos publicados.

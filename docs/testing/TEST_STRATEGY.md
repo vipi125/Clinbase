@@ -66,6 +66,11 @@
 
 ### 2.9 Imutabilidade de `content_versions` e Proteção de `published_snapshot`
 - **Imutabilidade no banco (Etapa 1.2):** tentar executar `UPDATE` ou `DELETE` diretamente em `content_versions` (incluindo `published_snapshot`) usando `clinbase_app` deve falhar tanto por `REVOKE UPDATE, DELETE` quanto pela trigger `BEFORE UPDATE OR DELETE` (`RAISE EXCEPTION`). Mesmo teste em `audit_logs`.
+- **Leitura estrita de capítulos clínicos (`Bloco B` — `tests/unit/library-chapter.test.ts`, `tests/unit/library-chapter-ui.test.tsx` e integração real no Neon `clinbase_dev`):**
+  - Confirmar leitura exclusiva de `content_versions.published_snapshot` via `published_version_id` (zero consultas a `disease_sections`, `therapeutic_lines` ou `audit_logs`).
+  - Confirmar que snapshot malformado/ausente ou com `entityId` divergente retorna `invalid_snapshot` (`503`), nunca recorrendo a dados parciais de tabelas operacionais.
+  - Confirmar que `authenticated_only` nunca vaza título, resumo ou corpo para `anon` em HTML, `generateMetadata` ou `GET /api/library/[slug]/[diseaseSlug]` (`401`/`404`, `Cache-Control: no-store`).
+  - Confirmar bloqueio de `is_demo_placeholder = true` em produção, degradação controlada em falha de referências (`referencesLoadFailed`), cópia limpa por bloco e retorno **HTTP `404` real** nos cabeçalhos de `/biblioteca/[slug]` e `/biblioteca/[slug]/[diseaseSlug]`.
 - **Proteção de `published_snapshot` (Etapas 1.3 e 1.4):**
   - Editar rascunho de doença, medicamento, prescrição ou documento médico já publicado **não pode alterar** o conteúdo servido aos leitores até nova publicação formal.
   - Cada snapshot preserva os **IDs das versões específicas** de medicamentos, apresentações, posologias, regras de receituário e referências vigentes no instante da publicação; atualizar um medicamento posteriormente **não altera retroativamente** snapshots já publicados de doenças ou prescrições.
@@ -100,3 +105,19 @@ Antes de encerrar qualquer etapa ou bloco do roadmap:
 1. Executar `typecheck` + `lint` + testes unitários/integração aplicáveis (e testes em `opennextjs-cloudflare preview` quando houver mudança de runtime/banco).
 2. Verificar manualmente os fluxos afetados (desktop e mobile, temas claro e escuro).
 3. Documentar arquivos alterados, resultados dos testes e distinção clara entre **implementado**, **simulado** e **planejado**.
+
+---
+
+## 9. Cobertura de Testes da Camada de Inteligência Científica e SUS
+
+- **Unitários (`tests/unit/scientific-evidence.test.ts` e `tests/unit/scientific-evidence-ui.test.tsx`):**
+  - Formatação ABNT (NBR 6023) e Vancouver (ICMJE), incluindo `et al.` e não invenção de campos ausentes.
+  - Rastreabilidade de localização exata, parcial e não verificada (`formatSourceLocationSummary`).
+  - Bloqueio SSRF e classificação real de respostas HTTP (200/403/404) na verificação documental.
+  - Schemas Zod `.strict()` contra mass assignment em afirmações, vínculos, aplicabilidade brasileira, RENAME, algoritmos e eventos de monitoramento.
+  - Retrocompatibilidade e congelamento no `parseDiseasePublishedSnapshot` (sanitização de URLs inseguras).
+  - UI: `EvidenceReferencePanel` (cópia ABNT/Vancouver, retratação, última verificação), `BrazilianApplicabilityBanner` (8 estados e distinção ANVISA/SUS), `AlgorithmViewer` (aviso obrigatório de adaptação CLINBASE, zoom e respeito a `allowDownloadPrint`).
+- **Integração real no Neon PostgreSQL (`clinbase_dev`):**
+  - Verificação de `ENABLE` + `FORCE ROW LEVEL SECURITY` nas 9 tabelas da migração `0006`.
+  - Bloqueio real de `UPDATE`/`DELETE` em `source_verification_logs` para `clinbase_app`.
+  - Isolamento por perfil (`anon`, `reader`, `editor`, `clinical_reviewer`) em `rename_entries`, `guideline_algorithms`, `clinical_claims` e `scientific_monitoring_events`.

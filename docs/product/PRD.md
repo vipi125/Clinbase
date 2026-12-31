@@ -19,9 +19,10 @@ Definir de forma clara, verificável e sem ambiguidades o escopo do produto **CL
    - Consulta pública liberada para **conteúdos selecionados** (`visibility = 'public_selected'`).
    - Cadastro e login gratuitos necessários para favoritos, histórico, preferências (tema, região) e conteúdos/recursos personalizados (`visibility = 'authenticated_only'`).
    - Nenhuma cobrança ou assinatura exigida na primeira versão.
-3. **Perfil Profissional por Autodeclaração:**
-   - Categorias disponíveis: `estudante`, `interno`, `residente` ou `médico`.
-   - Não exigir CRM nem comprovante acadêmico no MVP.
+3. **Perfil Profissional por Autodeclaração e Personalização em Duas Etapas:**
+   - **Etapa A (Cadastro simples):** solicita apenas Nome, E-mail e Senha — sem bloquear o acesso com formulários extensos.
+   - **Etapa B (Completar perfil / Configurações da conta):** preenchimento opcional e progressivo em 4 grupos — *Informações pessoais* (nome completo, nome de exibição, país, idioma), *Localização* (CEP opcional com consulta assistida, UF, município, bairro opcional — sem exigir endereço residencial ou geolocalização), *Formação e atuação profissional* (`estudante de Medicina`, `interno de Medicina`, `médico generalista`, `médico residente`, `médico especialista`, `outro profissional da saúde`, `outro`, instituição/curso/etapa/residência/especialidade principal e CRM opcional exclusivamente para médicos) e *Interesses* (seleção múltipla livre entre todas as 18 especialidades cadastradas e os 7 módulos da plataforma).
+   - Não exigir CRM de estudantes ou não-médicos, nem comprovante acadêmico.
    - **Regra explícita:** A autodeclaração **nunca** deve ser exibida ou tratada como verificação profissional.
 4. **Tema Claro e Escuro desde o Início:**
    - Suporte nativo a modo claro, modo escuro e preferência do sistema desde a Etapa 1.1, preservando legibilidade e contraste WCAG AA em ambos.
@@ -70,13 +71,9 @@ O MVP preserva a arquitetura preparada para os **8 módulos estruturais** do pro
 
 ## 4. Conteúdo Clínico-Piloto e Estados de Maturidade `[Fundador]`
 
-### 4.1 Especialidades-Piloto
-- O cadastro de especialidades é 100% dinâmico e não limitado às especialidades iniciais (podendo cadastrar todas as **18 especialidades planejadas**, agora incluindo **Urologia**, e quaisquer futuras).
-- Para evitar um MVP excessivamente grande, a validação inicial priorizará **conteúdos-piloto de qualidade** em **4 especialidades**:
-  1. **Cardiologia** (ex.: Hipertensão arterial, Insuficiência cardíaca, Síndrome coronariana aguda, Arritmias/BAV — conforme priorização editorial).
-  2. **Clínica Médica** (ex.: Diabetes mellitus, DPOC, Pneumonia, Injúria renal aguda).
-  3. **Emergência** (ex.: Sepse, Choque, Parada cardiorrespiratória, Insuficiência respiratória).
-  4. **Urologia** (especialidade cadastrada integralmente na taxonomia, com espaço estruturado para doenças, farmacologia, protocolos e prescrições — tópicos-piloto a priorizar editorialmente com fontes verificáveis).
+### 4.1 Áreas de Validação Inicial (Sem Hierarquia Artificial Entre Especialidades)
+- O cadastro de especialidades é 100% dinâmico e contempla todas as **18 especialidades cadastradas** (incluindo **Urologia**) com **igual relevância estrutural**: todas podem ser selecionadas no perfil, receber conteúdo clínico e aparecer na navegação/busca conforme a disponibilidade real de capítulos publicados.
+- **Cardiologia**, **Clínica Médica**, **Emergência** e **Urologia** são apenas **áreas de validação inicial (frentes iniciais de conteúdo)** para evitar um MVP excessivamente grande — jamais apresentadas como mais importantes ou superiores às demais 14 especialidades.
 - Não é necessário preencher todo o catálogo farmacológico ou todas as especialidades antes do primeiro teste funcional do produto.
 
 ### 4.2 Diferenciação Obrigatória de Estados de Maturidade `[Fundador]`
@@ -96,8 +93,8 @@ O sistema e a equipe devem distinguir rigorosamente 4 estados distintos — **ne
 ### RF-01 — Acesso Híbrido, Autenticação, Perfil e Preferências
 - Visitantes anônimos podem navegar pela página inicial e consultar conteúdos publicados marcados como `public_selected`.
 - Ao tentar acessar um conteúdo `authenticated_only`, favoritar ou ver histórico, o visitante recebe convite objetivo para cadastro/login gratuito.
-- Cadastro e login gratuitos por e-mail/senha via **Better Auth + Drizzle** (tabelas de autenticação no schema `auth` separadas das tabelas clínicas, com transações próprias para cadastro, sessões, troca/reset de senha e exclusão de conta LGPD).
-- Perfil do usuário contendo: nome, **categoria profissional autodeclarada** (`estudante`, `interno`, `residente`, `médico` — claramente não verificada), especialidade de interesse opcional, **localização padrão configurável por CEP, município e UF** (alterável a qualquer momento nas configurações da conta, com evolução futura para geolocalização automática mediante autorização expressa) e preferência de tema (`sistema`, `claro`, `escuro`).
+- Cadastro e login gratuitos por e-mail/senha via **Better Auth + Drizzle** (tabelas de autenticação no schema `auth` separadas das tabelas clínicas, com transações próprias para cadastro, sessões, troca/reset de senha e exclusão de conta LGPD), verificação de e-mail honesta (captura local autenticada em desenvolvimento; provedor transacional Resend via segredos em produção, com controle de frequência de reenvio e sem falsa confirmação de envio).
+- Perfil do usuário privado (acessível/editável em `/completar-perfil`, `/conta` e `/conta/configuracoes` por seções independentes, com indicador discreto de preenchimento sem bloqueio), contendo: informações pessoais, localização padrão por CEP/UF/município/bairro (com consulta assistida de CEP e preenchimento manual sempre disponível), categoria e formação autodeclaradas (7 categorias; CRM opcional somente para médicos; nunca exibido como validação profissional), seleção livre entre todas as 18 especialidades e 7 módulos de interesse e preferência de tema (`sistema`, `claro`, `escuro`).
 - Controle de papéis (RBAC): `reader`, `editor`, `clinical_reviewer`, `admin`.
 
 ### RF-02 — Sumário Lateral Hierárquico

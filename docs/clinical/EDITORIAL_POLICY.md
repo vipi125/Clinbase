@@ -58,4 +58,5 @@ Em toda página de Doença, Medicamento ou Prescrição, o usuário visualiza:
 - **Data da última revisão editorial**.
 - **Responsável pela revisão**.
 - **Botão "Ver histórico de alterações"** (exibindo a lista de versões e seus resumos de mudança).
-- **Lista completa de referências** com instituição, título, ano, versão e link oficial.
+- **Lista completa de referências** com instituição, título, ano, versão, citação ABNT e Vancouver, localização exata na fonte, data da última verificação documental e link oficial.
+- **Monitoramento de atualizações científicas (`scientific_monitoring_events`):** segue estritamente o fluxo `Detecção → Verificação documental → Análise de impacto (5 níveis: Informativo a Crítico) → Alerta editorial → Revisão humana`. Nenhum evento de monitoramento, retratação ou nova diretriz altera automaticamente capítulos publicados.

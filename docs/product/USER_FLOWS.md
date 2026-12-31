@@ -47,7 +47,7 @@ flowchart TD
     App --> Search
     App --> Fav["/favoritos — Itens Salvos (Apenas Autenticado)"]
     App --> Hist["/historico — Consultas Recentes (Apenas Autenticado)"]
-    App --> Profile["/conta e /perfil — Conta, Autodeclaração, Localização (CEP/Município/UF) e Tema (Apenas Autenticado)"]
+    App --> Profile["/conta, /conta/configuracoes e /completar-perfil — Perfil, Verificação de E-mail, Localização (CEP/UF/Município) e Interesses (Apenas Autenticado)"]
 
     App --> Admin["/admin (Restrito por ActorContext + RBAC)"]
     Admin --> AdminDash["/admin — Fila Editorial, Alertas de Impacto e Auditoria"]
@@ -69,13 +69,15 @@ flowchart TD
 3. Pode ler seções, copiar blocos/prescrições públicas e inspecionar referências e histórico de versões.
 4. Ao clicar em um conteúdo `authenticated_only` ou em ações personalizadas (Favoritar, Histórico, salvar UF/região), vê um aviso limpo e direto convidando para **criar conta gratuita** (sem cobrança nem exigência de CRM).
 
-### Fluxo 2 — Cadastro Gratuito, Autodeclaração e Preferências `[Fundador]`
-1. Usuário cria conta gratuita (nome, e-mail, senha) e aceita Termos de Uso, Política de Privacidade e Aviso Legal Clínico.
-2. Informa de forma simples:
-   - **Categoria profissional autodeclarada:** `Estudante`, `Interno`, `Residente` ou `Médico` *(sem exigência de CRM/comprovante; claramente registrada como autodeclaração, nunca exibida como perfil verificado)*.
-   - **Localização geográfica padrão (CEP, Município e UF)** (opcional, configurável e alterável a qualquer momento nas configurações da conta, sem região fixa padrão; durante consultas de preços será possível escolher outra localização temporariamente sem alterar o padrão da conta, além de geolocalização automática futura mediante autorização expressa).
-   - **Preferência de tema:** Sistema, Claro ou Escuro.
-3. Passa a ter acesso completo a todos os conteúdos publicados, favoritos e histórico de consultas.
+### Fluxo 2 — Cadastro em Duas Etapas, Verificação de E-mail e Personalização do Perfil `[Fundador]`
+1. **Etapa A — Cadastro inicial (`/cadastro`):** usuário cria conta gratuita informando apenas **nome completo, e-mail e senha** (sem formulário longo bloqueando o primeiro acesso).
+2. **Etapa B — Personalização inicial opcional (`/completar-perfil`):** logo após o primeiro cadastro, o usuário é conduzido a uma experiência leve de boas-vindas (com opção explícita de **"Pular por enquanto"** ou navegar direto para a Biblioteca) organizada em etapas curtas:
+   - **Informações pessoais:** nome completo, nome de exibição (opcional), país e idioma preferencial.
+   - **Localização padrão (opcional):** CEP (com consulta assistida de município/UF e preenchimento manual sempre disponível, sem inventar dados em falha), UF, município e bairro opcional — usada como referência padrão para pesquisas futuras de preços regionais, sem exigir endereço residencial e permitindo localização temporária independente durante consultas.
+   - **Formação e atuação profissional (opcional e autodeclarada):** 7 categorias (`Estudante de Medicina`, `Interno de Medicina`, `Médico generalista`, `Médico residente`, `Médico especialista`, `Outro profissional da saúde`, `Outro`), instituição/curso/etapa/residência, especialidade principal e UF/número do CRM **opcional exclusivamente para médicos** *(nunca apresentado como validação profissional)*.
+   - **Interesses e personalização (opcional):** seleção múltipla livre entre todas as **18 especialidades cadastradas** (sem limitar às 4 frentes iniciais de validação) e os **7 módulos** da plataforma.
+3. **Consulta e atualização contínua (`/conta` e `/conta/configuracoes`):** o usuário acompanha o status real de verificação de e-mail, visualiza o indicador discreto de preenchimento do perfil e edita qualquer uma das 4 seções de forma independente.
+4. **Verificação de e-mail (`/verificar-email`):** informa transparentemente quando não há provedor transacional configurado; em desenvolvimento local, oferece captura autenticada restrita ao próprio titular (`/api/dev/mail-outbox`) para testar a confirmação ponta a ponta; em produção, utiliza provedor transacional configurado via segredos (com cooldown de reenvio e proteção contra enumeração).
 
 ### Fluxo 3 — Busca Médica Global (Incluindo Siglas Ambíguas e Nomes Comerciais) `[Fundador]`
 1. Usuário clica na lupa no topo ou pressiona `Ctrl+K` / `Cmd+K`.
@@ -85,11 +87,12 @@ flowchart TD
 4. Em caso de **sigla ambígua** (ex.: `"IRA"`), exibe todas as correspondências cadastradas (ex.: *Injúria Renal Aguda — Clínica Médica* e *Insuficiência Respiratória Aguda — Emergência*) com especialidade/subtítulo claro para escolha sem ambiguidade.
 5. Quando o usuário busca por um **nome comercial**, o resultado indica explicitamente o nome comercial encontrado e o vincula ao **princípio ativo** correspondente.
 
-### Fluxo 4 — Navegação Interconectada (Doença ↔ Protocolo ↔ Prescrição ↔ Medicamento) `[Fundador]`
-1. Na página de uma doença publicada (servida a partir de seu `published_snapshot` imutável), o usuário navega pelo índice interno para linhas terapêuticas ou prescrições relacionadas.
-2. Copia um bloco clínico individual, um item de prescrição ou a prescrição completa.
-3. Clica em um medicamento citado → abre o drawer rápido (ou página completa) da ficha farmacológica sem perder o contexto, podendo conferir posologias, ajustes, interações e (quando houver fonte real validada) enquadramento SUS e dados econômicos.
-4. Se autenticado, a consulta é registrada automaticamente no histórico (limpável pelo próprio usuário) e o item pode ser favoritado.
+### Fluxo 4 — Leitura de Capítulo Clínico e Navegação Interconectada (Doença ↔ Protocolo ↔ Prescrição ↔ Medicamento) `[Fundador]`
+1. Ao acessar `/biblioteca/[slug]/[diseaseSlug]`, a página é servida **exclusivamente** a partir do `published_snapshot` imutável da versão publicada (`published_version_id`), exibindo cabeçalho estruturado (breadcrumb, título, sinônimos, CID-10, especialidade, versão publicada, data de última revisão e aviso informativo de julgamento clínico).
+2. O usuário navega pelo índice do capítulo (lateral sticky em desktop e recolhível em mobile/tablet) pelas seções clínicas ordenadas, linhas terapêuticas estruturadas (quando presentes no snapshot), referências vinculadas (com abertura em nova aba) e histórico público de versões publicadas.
+3. Copia blocos clínicos ou condutas terapêuticas individuais em texto limpo (sem elementos decorativos da interface), com feedback imediato de confirmação.
+4. Conteúdos `authenticated_only` exigem login validado no servidor (sem vazamento de metadados, HTML ou API); especialidades ou capítulos inexistentes/não publicados retornam **HTTP `404` real**; snapshots corrompidos exibem estado controlado sem fallback para tabelas operacionais.
+5. Na evolução dos módulos seguintes, clicar em um medicamento citado abrirá a ficha farmacológica (ou drawer rápido) sem perder o contexto, e consultas de usuários autenticados serão registradas no histórico (limpável pelo próprio usuário) com suporte a favoritos.
 
 ### Fluxo 5 — Módulo 08: Documentos Médicos (Modo de Aprendizagem vs. Modo de Preenchimento) `[Fundador]` + `[Proposta Técnica]`
 1. Usuário acessa a aba **Documentos médicos** (ou segue um link direto a partir da seção *Requisitos de prescrição e dispensação* de uma ficha farmacológica).
