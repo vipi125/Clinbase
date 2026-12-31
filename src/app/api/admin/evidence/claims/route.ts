@@ -7,6 +7,7 @@ import {
 import {
   attachClaimSourceLocation,
   createClinicalClaim,
+  deleteClinicalClaim,
 } from "@/services/evidence";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,27 @@ export async function PUT(request: Request): Promise<Response> {
       status: 201,
       headers: { "Cache-Control": "no-store" },
     });
+  } catch (error) {
+    return handleAdminApiError(error);
+  }
+}
+
+export async function DELETE(request: Request): Promise<Response> {
+  try {
+    const actor = await requireEditorialApiActor(request, EDITORIAL_ROLES);
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id")?.trim();
+    if (!id) {
+      return NextResponse.json(
+        { code: "MISSING_CLAIM_ID", message: "Informe o identificador da afirmação." },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    await deleteClinicalClaim(actor, id);
+    return NextResponse.json(
+      { deleted: true },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
     return handleAdminApiError(error);
   }

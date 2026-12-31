@@ -17,6 +17,10 @@ export interface BrazilianApplicabilityDisplayItem {
   readonly susIncorporationStatus: string | null;
   readonly susAvailabilityNote: string | null;
   readonly divergenceSummary: string | null;
+  readonly nationalSourceTitle?: string | null;
+  readonly nationalSourceInstitution?: string | null;
+  readonly nationalSourceVersion?: string | null;
+  readonly nationalSourceUrl?: string | null;
   readonly lastVerifiedAt: string | null;
 }
 

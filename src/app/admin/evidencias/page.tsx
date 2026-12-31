@@ -5,7 +5,7 @@ import {
   listFormLookups,
   requireAdminPageActor,
 } from "@/services/admin";
-import { listPublishedDiseaseOptions } from "@/services/evidence";
+import { listAdminEvidenceWorkbenchData } from "@/services/evidence";
 import { AdminAccessDenied } from "@/components/admin/AdminAccessDenied";
 import { EvidenceWorkbench } from "@/components/admin/EvidenceWorkbench";
 
@@ -21,7 +21,7 @@ export default async function AdminEvidencePage() {
   }
 
   const [diseases, lookups, sources] = await Promise.all([
-    listPublishedDiseaseOptions(access.actor),
+    listAdminEvidenceWorkbenchData(access.actor),
     listFormLookups(access.actor),
     listAdminSources(access.actor),
   ]);
@@ -35,10 +35,11 @@ export default async function AdminEvidencePage() {
         <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold tracking-[-0.02em] text-[var(--color-brand-primary)]">
           Evidências, Rastreabilidade e Aplicabilidade Brasileira
         </h1>
-        <p className="max-w-2xl text-sm text-[var(--color-text-secondary)]">
-          Vincule afirmações clínicas às passagens exatas das fontes originais,
-          avalie a aplicabilidade regulatória e assistencial no Brasil e
-          gerencie algoritmos clínicos com respeito aos direitos autorais.
+        <p className="max-w-3xl text-sm text-[var(--color-text-secondary)]">
+          Relacione recomendações clínicas diretamente às seções do capítulo,
+          aponte página/seção/tabela exatas na diretriz original, registre a
+          aplicabilidade brasileira (documento nacional, ANVISA e SUS) por
+          afirmação e gerencie algoritmos clínicos revisados.
         </p>
       </header>
 

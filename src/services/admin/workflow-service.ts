@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray, or } from "drizzle-orm";
 import type { AuthenticatedActorContext } from "@/db/actor";
 import {
   withActorTransaction,
@@ -25,6 +25,7 @@ import {
   claimSourceLinks,
   clinicalClaims,
   guidelineAlgorithms,
+  scientificMonitoringEvents,
 } from "@/db/schema/scientific";
 import {
   formatAbntCitation,
@@ -713,6 +714,33 @@ export async function publishDisease(
               .where(inArray(claimSourceLinks.claimId, claimIds))
           : [];
 
+      const linkedClaimSourceIds = Array.from(
+        new Set(claimLinkRows.map((r) => r.source.id)),
+      );
+      const openAlertSourceRows =
+        linkedClaimSourceIds.length > 0
+          ? await tx
+              .select({ sourceId: scientificMonitoringEvents.sourceId })
+              .from(scientificMonitoringEvents)
+              .where(
+                and(
+                  inArray(
+                    scientificMonitoringEvents.sourceId,
+                    linkedClaimSourceIds,
+                  ),
+                  notInArray(scientificMonitoringEvents.status, [
+                    "resolved",
+                    "dismissed",
+                  ]),
+                ),
+              )
+          : [];
+      const openAlertSourceIds = new Set(
+        openAlertSourceRows
+          .map((r) => r.sourceId)
+          .filter((id): id is string => Boolean(id)),
+      );
+
       const linksByClaimId = new Map<
         string,
         Array<{
@@ -720,11 +748,15 @@ export async function publishDisease(
           sourceId: string;
           sourceTitle: string;
           sourceInstitution: string;
+          sourceVersionLabel: string | null;
+          sourcePublicationYear: number;
           sourceUrl: string | null;
           doi: string | null;
           pmid: string | null;
           verificationStatus: typeof sources.$inferSelect.verificationStatus;
           lastVerifiedAt: string | null;
+          retractionNote: string | null;
+          hasPosteriorUpdateAlert: boolean;
           abntCitation: string;
           vancouverCitation: string;
           precision: LocationPrecision;
@@ -759,6 +791,8 @@ export async function publishDisease(
           sourceId: source.id,
           sourceTitle: source.title,
           sourceInstitution: source.institution,
+          sourceVersionLabel: source.versionLabel ?? null,
+          sourcePublicationYear: source.publicationYear,
           sourceUrl: source.url ?? null,
           doi: source.doi ?? null,
           pmid: source.pmid ?? null,
@@ -766,6 +800,12 @@ export async function publishDisease(
           lastVerifiedAt: source.lastVerifiedAt
             ? source.lastVerifiedAt.toISOString()
             : null,
+          retractionNote: source.retractionNote ?? null,
+          hasPosteriorUpdateAlert:
+            openAlertSourceIds.has(source.id) ||
+            Boolean(source.supersededBySourceId) ||
+            source.verificationStatus === "retracted" ||
+            source.verificationStatus === "superseded",
           abntCitation: formatAbntCitation(citationInput),
           vancouverCitation: formatVancouverCitation(citationInput),
           precision: link.precision as LocationPrecision,
@@ -793,8 +833,76 @@ export async function publishDisease(
       const applicabilityRows = await tx
         .select()
         .from(brazilianApplicabilityAssessments)
-        .where(eq(brazilianApplicabilityAssessments.diseaseId, diseaseId))
+        .where(
+          claimIds.length > 0
+            ? or(
+                eq(brazilianApplicabilityAssessments.diseaseId, diseaseId),
+                inArray(brazilianApplicabilityAssessments.claimId, claimIds),
+              )
+            : eq(brazilianApplicabilityAssessments.diseaseId, diseaseId),
+        )
         .orderBy(desc(brazilianApplicabilityAssessments.updatedAt));
+
+      const nationalSourceIds = Array.from(
+        new Set(
+          applicabilityRows
+            .map((a) => a.nationalSourceId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      );
+      const nationalSourceRows =
+        nationalSourceIds.length > 0
+          ? await tx
+              .select({
+                id: sources.id,
+                title: sources.title,
+                institution: sources.institution,
+                versionLabel: sources.versionLabel,
+                url: sources.url,
+              })
+              .from(sources)
+              .where(inArray(sources.id, nationalSourceIds))
+          : [];
+      const nationalSourceById = new Map(
+        nationalSourceRows.map((s) => [s.id, s]),
+      );
+
+      const serializedApplicability = applicabilityRows.map((a) => {
+        const natSrc = a.nationalSourceId
+          ? nationalSourceById.get(a.nationalSourceId)
+          : undefined;
+        return {
+          id: a.id,
+          claimId: a.claimId ?? null,
+          alignmentStatus: a.alignmentStatus,
+          internationalEvidenceNote: a.internationalEvidenceNote ?? null,
+          internationalRecommendationNote:
+            a.internationalRecommendationNote ?? null,
+          brazilianSocietyNote: a.brazilianSocietyNote ?? null,
+          msProtocolNote: a.msProtocolNote ?? null,
+          anvisaRegulatoryStatus: a.anvisaRegulatoryStatus ?? null,
+          susIncorporationStatus: a.susIncorporationStatus ?? null,
+          susAvailabilityNote: a.susAvailabilityNote ?? null,
+          divergenceSummary: a.divergenceSummary ?? null,
+          nationalSourceTitle: natSrc?.title ?? null,
+          nationalSourceInstitution: natSrc?.institution ?? null,
+          nationalSourceVersion: natSrc?.versionLabel ?? null,
+          nationalSourceUrl: natSrc?.url ?? null,
+          lastVerifiedAt: a.lastVerifiedAt
+            ? a.lastVerifiedAt.toISOString()
+            : null,
+        };
+      });
+
+      const applicabilityByClaimId = new Map<
+        string,
+        (typeof serializedApplicability)[number]
+      >();
+      for (const item of serializedApplicability) {
+        if (item.claimId && !applicabilityByClaimId.has(item.claimId)) {
+          applicabilityByClaimId.set(item.claimId, item);
+        }
+      }
 
       const algorithmRows = await tx
         .select({
@@ -937,23 +1045,11 @@ export async function publishDisease(
             strengthLabel: c.strengthLabel ?? null,
             sortOrder: c.sortOrder,
             links: linksByClaimId.get(c.id) ?? [],
+            brazilianApplicability: applicabilityByClaimId.get(c.id) ?? null,
           })),
-          brazilianApplicability: applicabilityRows.map((a) => ({
-            id: a.id,
-            alignmentStatus: a.alignmentStatus,
-            internationalEvidenceNote: a.internationalEvidenceNote ?? null,
-            internationalRecommendationNote:
-              a.internationalRecommendationNote ?? null,
-            brazilianSocietyNote: a.brazilianSocietyNote ?? null,
-            msProtocolNote: a.msProtocolNote ?? null,
-            anvisaRegulatoryStatus: a.anvisaRegulatoryStatus ?? null,
-            susIncorporationStatus: a.susIncorporationStatus ?? null,
-            susAvailabilityNote: a.susAvailabilityNote ?? null,
-            divergenceSummary: a.divergenceSummary ?? null,
-            lastVerifiedAt: a.lastVerifiedAt
-              ? a.lastVerifiedAt.toISOString()
-              : null,
-          })),
+          brazilianApplicability: serializedApplicability.filter(
+            (a) => a.claimId === null,
+          ),
           algorithms: algorithmRows.map(
             ({ alg, sourceTitle, sourceInstitution, sourceUrl }) => ({
               id: alg.id,

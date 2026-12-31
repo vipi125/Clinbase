@@ -14,6 +14,7 @@ import {
 } from "@/services/library";
 import { AdminAccessDenied } from "@/components/admin/AdminAccessDenied";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
+import { ChapterClaimCard } from "@/components/library/chapter/ChapterClaimCard";
 import { ChapterEvidenceSection } from "@/components/library/chapter/ChapterEvidenceSection";
 import { ChapterMarkdownContent } from "@/components/library/chapter/ChapterMarkdownContent";
 import {
@@ -243,6 +244,21 @@ export default async function DiseaseDraftPreviewPage({
                   <div className="max-w-[70ch]">
                     <ChapterMarkdownContent markdown={section.contentMd} />
                   </div>
+
+                  {claims.filter((c) => c.sectionId === section.id).length >
+                    0 && (
+                    <div className="space-y-3 pt-2">
+                      {claims
+                        .filter((c) => c.sectionId === section.id)
+                        .map((claim, claimIdx) => (
+                          <ChapterClaimCard
+                            key={claim.id}
+                            claim={claim}
+                            indexNumber={claimIdx + 1}
+                          />
+                        ))}
+                    </div>
+                  )}
                 </section>
               ))}
             </div>
@@ -255,6 +271,7 @@ export default async function DiseaseDraftPreviewPage({
             brazilianApplicability={brazilianApplicability}
             algorithms={algorithms}
             referencesLoadFailed={false}
+            inlineSectionClaimsRendered
           />
           <ChapterVersionHistory
             currentVersion={chapter.versionNumber}

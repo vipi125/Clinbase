@@ -9,6 +9,7 @@ import {
   loadPublishedDiseaseChapterForCurrentActor,
 } from "@/services/library";
 import { LibraryUnavailableState } from "@/components/library/LibraryUnavailableState";
+import { ChapterClaimCard } from "@/components/library/chapter/ChapterClaimCard";
 import { ChapterEvidenceSection } from "@/components/library/chapter/ChapterEvidenceSection";
 import { ChapterMarkdownContent } from "@/components/library/chapter/ChapterMarkdownContent";
 import {
@@ -125,6 +126,13 @@ export default async function DiseaseChapterPage({
   const claims = chapter.claims ?? [];
   const brazilianApplicability = chapter.brazilianApplicability ?? [];
   const algorithms = chapter.algorithms ?? [];
+  const sectionIdsSet = new Set(chapter.sections.map((s) => s.id));
+  const chapterLevelClaimsCount = claims.filter(
+    (c) => !c.sectionId || !sectionIdsSet.has(c.sectionId),
+  ).length;
+  const chapterLevelAppCount = brazilianApplicability.filter(
+    (a) => !a.claimId,
+  ).length;
 
   const tocEntries: TocEntry[] = [
     ...chapter.sections.map((section) => ({
@@ -134,10 +142,10 @@ export default async function DiseaseChapterPage({
     ...(chapter.therapeuticLines.length > 0
       ? [{ id: "linhas-terapeuticas", label: "Linhas terapêuticas" }]
       : []),
-    ...(brazilianApplicability.length > 0
+    ...(chapterLevelAppCount > 0
       ? [{ id: "aplicabilidade-brasileira", label: "Aplicabilidade brasileira" }]
       : []),
-    ...(claims.length > 0
+    ...(chapterLevelClaimsCount > 0
       ? [{ id: "rastreabilidade-afirmacoes", label: "Evidências e localização" }]
       : []),
     ...(algorithms.length > 0
@@ -334,6 +342,22 @@ export default async function DiseaseChapterPage({
                   <div className="max-w-[70ch]">
                     <ChapterMarkdownContent markdown={section.contentMd} />
                   </div>
+
+                  {/* Recomendacoes clinicas rastreaveis vinculadas diretamente a esta secao */}
+                  {claims.filter((c) => c.sectionId === section.id).length >
+                    0 && (
+                    <div className="space-y-3 pt-2">
+                      {claims
+                        .filter((c) => c.sectionId === section.id)
+                        .map((claim, claimIdx) => (
+                          <ChapterClaimCard
+                            key={claim.id}
+                            claim={claim}
+                            indexNumber={claimIdx + 1}
+                          />
+                        ))}
+                    </div>
+                  )}
                 </section>
               ))}
             </div>
@@ -349,6 +373,7 @@ export default async function DiseaseChapterPage({
             brazilianApplicability={brazilianApplicability}
             algorithms={algorithms}
             referencesLoadFailed={chapter.referencesLoadFailed}
+            inlineSectionClaimsRendered
           />
 
           {/* Historico de versoes publicadas */}

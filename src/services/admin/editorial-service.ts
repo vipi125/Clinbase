@@ -20,6 +20,9 @@ import {
 } from "@/db/schema/governance";
 import { profiles } from "@/db/schema/profiles";
 import {
+  getDiseaseEvidenceBundle,
+} from "@/services/evidence/evidence-service";
+import {
   parseDiseasePublishedSnapshot,
   type ChapterReferenceItem,
   type ChapterSectionItem,
@@ -1474,6 +1477,18 @@ export async function buildDiseaseDraftPreview(
   const detail = await getAdminDiseaseDetail(actor, diseaseId, options);
   if (!detail) return null;
 
+  const evidenceBundle = await getDiseaseEvidenceBundle(
+    actor,
+    diseaseId,
+    options,
+  ).catch(() => ({ claims: [], applicability: [], algorithms: [] }));
+
+  const appByClaimId = new Map(
+    evidenceBundle.applicability
+      .filter((a) => Boolean(a.claimId))
+      .map((a) => [a.claimId!, a]),
+  );
+
   const parentCandidate = detail.disease.parentId
     ? detail.availableParents.find((p) => p.id === detail.disease.parentId) ??
       null
@@ -1525,6 +1540,100 @@ export async function buildDiseaseDraftPreview(
         doi: s.doi,
         url: s.url,
         accessedAt: s.accessedAt,
+      })),
+      claims: evidenceBundle.claims.map((c) => {
+        const claimApp = appByClaimId.get(c.id);
+        return {
+          id: c.id,
+          sectionId: c.sectionId,
+          statementText: c.statementText,
+          recommendationSummary: c.recommendationSummary,
+          originalScaleLabel: c.originalScaleLabel,
+          evidenceQualityLabel: c.evidenceQualityLabel,
+          strengthLabel: c.strengthLabel,
+          sortOrder: c.sortOrder,
+          links: c.links.map((lk) => ({
+            linkId: lk.linkId,
+            sourceId: lk.sourceId,
+            sourceTitle: lk.sourceTitle,
+            sourceInstitution: lk.sourceInstitution,
+            sourceVersionLabel: lk.sourceVersionLabel ?? null,
+            sourcePublicationYear: lk.sourcePublicationYear ?? null,
+            sourceUrl: lk.sourceUrl,
+            doi: lk.doi,
+            pmid: lk.pmid,
+            verificationStatus: lk.verificationStatus,
+            lastVerifiedAt: lk.lastVerifiedAt,
+            retractionNote: lk.retractionNote ?? null,
+            hasPosteriorUpdateAlert: Boolean(lk.hasPosteriorUpdateAlert),
+            abntCitation: lk.abntCitation,
+            vancouverCitation: lk.vancouverCitation,
+            precision: lk.precision,
+            locationSummary: lk.locationSummary,
+            deepLinkUrl: lk.deepLinkUrl,
+            locatorInstructions: lk.locatorInstructions,
+            excerptNote: lk.excerptNote,
+          })),
+          brazilianApplicability: claimApp
+            ? {
+                id: claimApp.id,
+                claimId: claimApp.claimId,
+                alignmentStatus: claimApp.alignmentStatus,
+                internationalEvidenceNote: claimApp.internationalEvidenceNote,
+                internationalRecommendationNote:
+                  claimApp.internationalRecommendationNote,
+                brazilianSocietyNote: claimApp.brazilianSocietyNote,
+                msProtocolNote: claimApp.msProtocolNote,
+                anvisaRegulatoryStatus: claimApp.anvisaRegulatoryStatus,
+                susIncorporationStatus: claimApp.susIncorporationStatus,
+                susAvailabilityNote: claimApp.susAvailabilityNote,
+                divergenceSummary: claimApp.divergenceSummary,
+                nationalSourceTitle: claimApp.nationalSourceTitle ?? null,
+                nationalSourceInstitution:
+                  claimApp.nationalSourceInstitution ?? null,
+                nationalSourceVersion: claimApp.nationalSourceVersion ?? null,
+                nationalSourceUrl: claimApp.nationalSourceUrl ?? null,
+                lastVerifiedAt: claimApp.lastVerifiedAt,
+              }
+            : null,
+        };
+      }),
+      brazilianApplicability: evidenceBundle.applicability
+        .filter((a) => !a.claimId)
+        .map((a) => ({
+          id: a.id,
+          claimId: null,
+          alignmentStatus: a.alignmentStatus,
+          internationalEvidenceNote: a.internationalEvidenceNote,
+          internationalRecommendationNote: a.internationalRecommendationNote,
+          brazilianSocietyNote: a.brazilianSocietyNote,
+          msProtocolNote: a.msProtocolNote,
+          anvisaRegulatoryStatus: a.anvisaRegulatoryStatus,
+          susIncorporationStatus: a.susIncorporationStatus,
+          susAvailabilityNote: a.susAvailabilityNote,
+          divergenceSummary: a.divergenceSummary,
+          nationalSourceTitle: a.nationalSourceTitle ?? null,
+          nationalSourceInstitution: a.nationalSourceInstitution ?? null,
+          nationalSourceVersion: a.nationalSourceVersion ?? null,
+          nationalSourceUrl: a.nationalSourceUrl ?? null,
+          lastVerifiedAt: a.lastVerifiedAt,
+        })),
+      algorithms: evidenceBundle.algorithms.map((alg) => ({
+        id: alg.id,
+        title: alg.title,
+        description: alg.description,
+        originType: alg.originType,
+        sourceTitle: alg.sourceTitle,
+        sourceInstitution: alg.sourceInstitution,
+        sourceUrl: alg.sourceUrl,
+        sourceLocationNote: alg.sourceLocationNote,
+        versionLabel: alg.versionLabel,
+        publishedDate: alg.publishedDate,
+        lastVerifiedAt: alg.lastVerifiedAt,
+        licenseNote: alg.licenseNote,
+        allowDownloadPrint: alg.allowDownloadPrint,
+        externalUrl: alg.externalUrl,
+        diagramDefinition: alg.diagramDefinition,
       })),
     },
     resolvedReferences: {

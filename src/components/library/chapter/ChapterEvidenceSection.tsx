@@ -8,7 +8,7 @@ import type {
 } from "@/services/library/snapshot";
 import { AlgorithmViewer } from "@/components/evidence/AlgorithmViewer";
 import { BrazilianApplicabilityBanner } from "@/components/evidence/BrazilianApplicabilityBanner";
-import { EvidenceReferencePanel } from "@/components/evidence/EvidenceReferencePanel";
+import { ChapterClaimCard } from "./ChapterClaimCard";
 import { ChapterReferencesList } from "./ChapterReferencesList";
 
 export interface ChapterEvidenceSectionProps {
@@ -17,6 +17,8 @@ export interface ChapterEvidenceSectionProps {
   readonly brazilianApplicability: readonly ChapterBrazilianApplicabilityItem[];
   readonly algorithms: readonly ChapterAlgorithmItem[];
   readonly referencesLoadFailed: boolean;
+  /** Quando true, oculta claims com `sectionId` porque já foram exibidas inline na respectiva seção. */
+  readonly inlineSectionClaimsRendered?: boolean;
 }
 
 export function ChapterEvidenceSection({
@@ -25,11 +27,20 @@ export function ChapterEvidenceSection({
   brazilianApplicability,
   algorithms,
   referencesLoadFailed,
+  inlineSectionClaimsRendered = false,
 }: ChapterEvidenceSectionProps) {
+  const chapterLevelClaims = inlineSectionClaimsRendered
+    ? claims.filter((c) => !c.sectionId)
+    : claims;
+
+  const chapterLevelApplicability = brazilianApplicability.filter(
+    (a) => !a.claimId,
+  );
+
   return (
     <div id="fontes-evidencias" className="scroll-mt-20 space-y-8">
-      {/* 1. Aplicabilidade Brasileira e Integracao SUS */}
-      {brazilianApplicability.length > 0 && (
+      {/* 1. Aplicabilidade Brasileira Geral do Capitulo */}
+      {chapterLevelApplicability.length > 0 && (
         <section
           id="aplicabilidade-brasileira"
           aria-labelledby="aplicabilidade-brasileira-heading"
@@ -49,15 +60,15 @@ export function ChapterEvidenceSection({
           </div>
 
           <div className="space-y-4">
-            {brazilianApplicability.map((item) => (
+            {chapterLevelApplicability.map((item) => (
               <BrazilianApplicabilityBanner key={item.id} assessment={item} />
             ))}
           </div>
         </section>
       )}
 
-      {/* 2. Rastreabilidade de Afirmacoes Clinicas na Fonte */}
-      {claims.length > 0 && (
+      {/* 2. Afirmacoes Clinicas Gerais do Capitulo (sem secao especifica) */}
+      {chapterLevelClaims.length > 0 && (
         <section
           id="rastreabilidade-afirmacoes"
           aria-labelledby="rastreabilidade-afirmacoes-heading"
@@ -76,96 +87,13 @@ export function ChapterEvidenceSection({
             </h2>
           </div>
 
-          <div className="divide-y divide-[var(--color-border-subtle)] border-y border-[var(--color-border-subtle)]">
-            {claims.map((claim, idx) => (
-              <article key={claim.id} className="space-y-3 py-4 text-xs">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-baseline gap-2">
-                    <span className="tabular-clinical font-mono text-[11px] text-[var(--color-text-muted)]">
-                      {String(idx + 1).padStart(2, "0")}
-                    </span>
-                    <p className="font-semibold text-[var(--color-text-primary)]">
-                      {claim.statementText}
-                    </p>
-                  </div>
-
-                  {claim.recommendationSummary && (
-                    <p className="pl-6 text-[var(--color-text-secondary)]">
-                      {claim.recommendationSummary}
-                    </p>
-                  )}
-
-                  {(claim.originalScaleLabel ||
-                    claim.evidenceQualityLabel ||
-                    claim.strengthLabel) && (
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pl-6 text-[11px] text-[var(--color-text-muted)]">
-                      {claim.originalScaleLabel && (
-                        <span>
-                          Escala original:{" "}
-                          <strong className="font-medium text-[var(--color-text-secondary)]">
-                            {claim.originalScaleLabel}
-                          </strong>
-                        </span>
-                      )}
-                      {claim.evidenceQualityLabel && (
-                        <span>
-                          Qualidade da evidência:{" "}
-                          <strong className="font-medium text-[var(--color-text-secondary)]">
-                            {claim.evidenceQualityLabel}
-                          </strong>
-                        </span>
-                      )}
-                      {claim.strengthLabel && (
-                        <span>
-                          Força da recomendação:{" "}
-                          <strong className="font-medium text-[var(--color-text-secondary)]">
-                            {claim.strengthLabel}
-                          </strong>
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {claim.links.length > 0 && (
-                  <div className="space-y-3 pl-6">
-                    {claim.links.map((link) => (
-                      <div
-                        key={link.linkId}
-                        className="border-l-2 border-[var(--color-border-subtle)] pl-3"
-                      >
-                        <EvidenceReferencePanel
-                          reference={{
-                            id: link.sourceId,
-                            title: link.sourceTitle,
-                            institution: link.sourceInstitution,
-                            author: null,
-                            publicationYear: null,
-                            sourceType: null,
-                            versionLabel: null,
-                            doi: link.doi,
-                            pmid: link.pmid,
-                            url: link.sourceUrl,
-                            verificationStatus: link.verificationStatus,
-                            lastVerifiedAt: link.lastVerifiedAt,
-                            locationSummary: link.locationSummary,
-                            locationPrecision: link.precision,
-                            deepLinkUrl: link.deepLinkUrl,
-                            locatorInstructions: link.locatorInstructions,
-                            abntCitation: link.abntCitation,
-                            vancouverCitation: link.vancouverCitation,
-                          }}
-                        />
-                        {link.excerptNote && (
-                          <p className="mt-1 text-[11px] text-[var(--color-text-muted)] italic">
-                            Nota editorial sobre o trecho: {link.excerptNote}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </article>
+          <div className="space-y-4">
+            {chapterLevelClaims.map((claim, idx) => (
+              <ChapterClaimCard
+                key={claim.id}
+                claim={claim}
+                indexNumber={idx + 1}
+              />
             ))}
           </div>
         </section>

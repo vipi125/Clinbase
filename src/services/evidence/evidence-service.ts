@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, notInArray, or, sql } from "drizzle-orm";
 import type {
   AuthenticatedActorContext,
   VerifiedActorContext,
@@ -7,7 +7,7 @@ import {
   withActorTransaction,
   type RuntimeConnectionOptions,
 } from "@/db/runtime";
-import { diseases, specialties } from "@/db/schema/clinical";
+import { diseases, diseaseSections, specialties } from "@/db/schema/clinical";
 import {
   auditLogs,
   contentSources,
@@ -164,11 +164,15 @@ export interface DiseaseClaimEvidenceItem {
     readonly sourceId: string;
     readonly sourceTitle: string;
     readonly sourceInstitution: string;
+    readonly sourceVersionLabel?: string | null;
+    readonly sourcePublicationYear?: number | null;
     readonly sourceUrl: string | null;
     readonly doi: string | null;
     readonly pmid: string | null;
     readonly verificationStatus: SourceVerificationStatus;
     readonly lastVerifiedAt: string | null;
+    readonly retractionNote?: string | null;
+    readonly hasPosteriorUpdateAlert?: boolean;
     readonly abntCitation: string;
     readonly vancouverCitation: string;
     readonly precision: LocationPrecision;
@@ -193,6 +197,10 @@ export interface BrazilianApplicabilityItem {
   readonly susAvailabilityNote: string | null;
   readonly divergenceSummary: string | null;
   readonly nationalSourceId: string | null;
+  readonly nationalSourceTitle?: string | null;
+  readonly nationalSourceInstitution?: string | null;
+  readonly nationalSourceVersion?: string | null;
+  readonly nationalSourceUrl?: string | null;
   readonly lastVerifiedAt: string | null;
 }
 
@@ -852,6 +860,32 @@ export async function getDiseaseEvidenceBundle(
               .where(inArray(claimSourceLinks.claimId, claimIds))
           : [];
 
+      const linkedSourceIds = Array.from(
+        new Set(linkRows.map((r) => r.source.id)),
+      );
+      const alertRows =
+        linkedSourceIds.length > 0 &&
+        actor.kind === "authenticated" &&
+        EDITORIAL_ROLES.includes(actor.role)
+          ? await tx
+              .select({ sourceId: scientificMonitoringEvents.sourceId })
+              .from(scientificMonitoringEvents)
+              .where(
+                and(
+                  inArray(scientificMonitoringEvents.sourceId, linkedSourceIds),
+                  notInArray(scientificMonitoringEvents.status, [
+                    "resolved",
+                    "dismissed",
+                  ]),
+                ),
+              )
+          : [];
+      const openAlertSourceIds = new Set(
+        alertRows
+          .map((r) => r.sourceId)
+          .filter((id): id is string => Boolean(id)),
+      );
+
       const linksByClaim = new Map<string, DiseaseClaimEvidenceItem["links"][number][]>();
       for (const { link, source } of linkRows) {
         const mappedSource = mapSourceItem(source);
@@ -861,11 +895,19 @@ export async function getDiseaseEvidenceBundle(
           sourceId: source.id,
           sourceTitle: source.title,
           sourceInstitution: source.institution,
+          sourceVersionLabel: source.versionLabel ?? null,
+          sourcePublicationYear: source.publicationYear,
           sourceUrl: source.url ?? null,
           doi: source.doi ?? null,
           pmid: source.pmid ?? null,
           verificationStatus: mappedSource.verificationStatus,
           lastVerifiedAt: mappedSource.lastVerifiedAt,
+          retractionNote: source.retractionNote ?? null,
+          hasPosteriorUpdateAlert:
+            openAlertSourceIds.has(source.id) ||
+            Boolean(source.supersededBySourceId) ||
+            source.verificationStatus === "retracted" ||
+            source.verificationStatus === "superseded",
           abntCitation: mappedSource.abntCitation,
           vancouverCitation: mappedSource.vancouverCitation,
           precision: link.precision as LocationPrecision,
@@ -903,6 +945,28 @@ export async function getDiseaseEvidenceBundle(
         )
         .orderBy(desc(brazilianApplicabilityAssessments.updatedAt));
 
+      const natSrcIds = Array.from(
+        new Set(
+          appRows
+            .map((a) => a.nationalSourceId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      );
+      const natSrcRows =
+        natSrcIds.length > 0
+          ? await tx
+              .select({
+                id: sources.id,
+                title: sources.title,
+                institution: sources.institution,
+                versionLabel: sources.versionLabel,
+                url: sources.url,
+              })
+              .from(sources)
+              .where(inArray(sources.id, natSrcIds))
+          : [];
+      const natSrcById = new Map(natSrcRows.map((s) => [s.id, s]));
+
       const algRows = await tx
         .select({
           alg: guidelineAlgorithms,
@@ -933,23 +997,32 @@ export async function getDiseaseEvidenceBundle(
           sortOrder: c.sortOrder,
           links: linksByClaim.get(c.id) ?? [],
         })),
-        applicability: appRows.map((a) => ({
-          id: a.id,
-          diseaseId: a.diseaseId ?? null,
-          claimId: a.claimId ?? null,
-          alignmentStatus: a.alignmentStatus as BrazilianAlignmentStatus,
-          internationalEvidenceNote: a.internationalEvidenceNote ?? null,
-          internationalRecommendationNote:
-            a.internationalRecommendationNote ?? null,
-          brazilianSocietyNote: a.brazilianSocietyNote ?? null,
-          msProtocolNote: a.msProtocolNote ?? null,
-          anvisaRegulatoryStatus: a.anvisaRegulatoryStatus ?? null,
-          susIncorporationStatus: a.susIncorporationStatus ?? null,
-          susAvailabilityNote: a.susAvailabilityNote ?? null,
-          divergenceSummary: a.divergenceSummary ?? null,
-          nationalSourceId: a.nationalSourceId ?? null,
-          lastVerifiedAt: a.lastVerifiedAt ? a.lastVerifiedAt.toISOString() : null,
-        })),
+        applicability: appRows.map((a) => {
+          const nat = a.nationalSourceId
+            ? natSrcById.get(a.nationalSourceId)
+            : undefined;
+          return {
+            id: a.id,
+            diseaseId: a.diseaseId ?? null,
+            claimId: a.claimId ?? null,
+            alignmentStatus: a.alignmentStatus as BrazilianAlignmentStatus,
+            internationalEvidenceNote: a.internationalEvidenceNote ?? null,
+            internationalRecommendationNote:
+              a.internationalRecommendationNote ?? null,
+            brazilianSocietyNote: a.brazilianSocietyNote ?? null,
+            msProtocolNote: a.msProtocolNote ?? null,
+            anvisaRegulatoryStatus: a.anvisaRegulatoryStatus ?? null,
+            susIncorporationStatus: a.susIncorporationStatus ?? null,
+            susAvailabilityNote: a.susAvailabilityNote ?? null,
+            divergenceSummary: a.divergenceSummary ?? null,
+            nationalSourceId: a.nationalSourceId ?? null,
+            nationalSourceTitle: nat?.title ?? null,
+            nationalSourceInstitution: nat?.institution ?? null,
+            nationalSourceVersion: nat?.versionLabel ?? null,
+            nationalSourceUrl: nat?.url ?? null,
+            lastVerifiedAt: a.lastVerifiedAt ? a.lastVerifiedAt.toISOString() : null,
+          };
+        }),
         algorithms: algRows.map(
           ({ alg, specialtyName, sourceTitle, sourceInstitution, sourceUrl }) => ({
             id: alg.id,
@@ -1562,6 +1635,208 @@ export async function transitionMonitoringEventStatus(
       });
 
       return { id: eventId, status };
+    },
+    {
+      env: runtimeEnv,
+      localFallbackUrl: options.localFallbackUrl,
+      clientFactory: options.clientFactory,
+    },
+  );
+}
+
+export async function deleteClinicalClaim(
+  actor: AuthenticatedActorContext,
+  claimId: string,
+  options: RuntimeConnectionOptions = {},
+): Promise<void> {
+  assertEditorial(actor);
+  const runtimeEnv = await resolveAdminRuntimeEnv(options.env);
+
+  await withActorTransaction(
+    actor,
+    async (tx) => {
+      const deleted = await tx
+        .delete(clinicalClaims)
+        .where(eq(clinicalClaims.id, claimId))
+        .returning({ id: clinicalClaims.id, diseaseId: clinicalClaims.diseaseId });
+
+      if (deleted.length === 0) {
+        throw new AdminServiceError(
+          403,
+          "CLAIM_DELETE_FORBIDDEN_OR_NOT_FOUND",
+          "Afirmação não encontrada ou bloqueada para exclusão por pertencer a capítulo já publicado.",
+        );
+      }
+
+      await tx.insert(auditLogs).values({
+        actorId: actor.actorId,
+        action: "evidence.claim_deleted",
+        entityType: "disease",
+        entityId: deleted[0]!.diseaseId,
+        metadata: { claimId },
+      });
+    },
+    {
+      env: runtimeEnv,
+      localFallbackUrl: options.localFallbackUrl,
+      clientFactory: options.clientFactory,
+    },
+  );
+}
+
+export interface AdminEvidenceWorkbenchDiseaseSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly specialtyName: string;
+  readonly sections: readonly { id: string; title: string }[];
+  readonly claims: readonly {
+    readonly id: string;
+    readonly sectionId: string | null;
+    readonly sectionTitle: string | null;
+    readonly statementText: string;
+    readonly originalScaleLabel: string | null;
+    readonly evidenceQualityLabel: string | null;
+    readonly strengthLabel: string | null;
+    readonly linkCount: number;
+    readonly hasExactLocation: boolean;
+    readonly brazilianAlignmentStatus: BrazilianAlignmentStatus | null;
+  }[];
+}
+
+export async function listAdminEvidenceWorkbenchData(
+  actor: AuthenticatedActorContext,
+  options: RuntimeConnectionOptions = {},
+): Promise<readonly AdminEvidenceWorkbenchDiseaseSummary[]> {
+  assertEditorial(actor);
+  const runtimeEnv = await resolveAdminRuntimeEnv(options.env);
+
+  return withActorTransaction(
+    actor,
+    async (tx) => {
+      const diseaseRows = await tx
+        .select({
+          id: diseases.id,
+          name: diseases.name,
+          slug: diseases.slug,
+          specialtyName: specialties.name,
+        })
+        .from(diseases)
+        .innerJoin(specialties, eq(diseases.specialtyId, specialties.id))
+        .orderBy(asc(diseases.name))
+        .limit(200);
+
+      if (diseaseRows.length === 0) return [];
+      const diseaseIds = diseaseRows.map((d) => d.id);
+
+      const [sectionRows, claimRows] = await Promise.all([
+        tx
+          .select({
+            id: diseaseSections.id,
+            diseaseId: diseaseSections.diseaseId,
+            title: diseaseSections.title,
+            sortOrder: diseaseSections.sortOrder,
+          })
+          .from(diseaseSections)
+          .where(inArray(diseaseSections.diseaseId, diseaseIds))
+          .orderBy(asc(diseaseSections.sortOrder), asc(diseaseSections.title)),
+        tx
+          .select({
+            id: clinicalClaims.id,
+            diseaseId: clinicalClaims.diseaseId,
+            sectionId: clinicalClaims.sectionId,
+            statementText: clinicalClaims.statementText,
+            originalScaleLabel: clinicalClaims.originalScaleLabel,
+            evidenceQualityLabel: clinicalClaims.evidenceQualityLabel,
+            strengthLabel: clinicalClaims.strengthLabel,
+            sortOrder: clinicalClaims.sortOrder,
+          })
+          .from(clinicalClaims)
+          .where(inArray(clinicalClaims.diseaseId, diseaseIds))
+          .orderBy(asc(clinicalClaims.sortOrder)),
+      ]);
+
+      const claimIds = claimRows.map((c) => c.id);
+      const [linkRows, appRows] =
+        claimIds.length > 0
+          ? await Promise.all([
+              tx
+                .select({
+                  claimId: claimSourceLinks.claimId,
+                  precision: claimSourceLinks.precision,
+                })
+                .from(claimSourceLinks)
+                .where(inArray(claimSourceLinks.claimId, claimIds)),
+              tx
+                .select({
+                  claimId: brazilianApplicabilityAssessments.claimId,
+                  alignmentStatus:
+                    brazilianApplicabilityAssessments.alignmentStatus,
+                })
+                .from(brazilianApplicabilityAssessments)
+                .where(
+                  inArray(brazilianApplicabilityAssessments.claimId, claimIds),
+                )
+                .orderBy(desc(brazilianApplicabilityAssessments.updatedAt)),
+            ])
+          : [[], []];
+
+      const sectionTitleById = new Map(sectionRows.map((s) => [s.id, s.title]));
+      const sectionsByDisease = new Map<string, { id: string; title: string }[]>();
+      for (const sec of sectionRows) {
+        const list = sectionsByDisease.get(sec.diseaseId) ?? [];
+        list.push({ id: sec.id, title: sec.title });
+        sectionsByDisease.set(sec.diseaseId, list);
+      }
+
+      const linksByClaim = new Map<string, { count: number; hasExact: boolean }>();
+      for (const lk of linkRows) {
+        const curr = linksByClaim.get(lk.claimId) ?? { count: 0, hasExact: false };
+        curr.count += 1;
+        if (lk.precision === "exact") curr.hasExact = true;
+        linksByClaim.set(lk.claimId, curr);
+      }
+
+      const appStatusByClaim = new Map<string, BrazilianAlignmentStatus>();
+      for (const app of appRows) {
+        if (app.claimId && !appStatusByClaim.has(app.claimId)) {
+          appStatusByClaim.set(
+            app.claimId,
+            app.alignmentStatus as BrazilianAlignmentStatus,
+          );
+        }
+      }
+
+      const claimsByDisease = new Map<
+        string,
+        AdminEvidenceWorkbenchDiseaseSummary["claims"][number][]
+      >();
+      for (const c of claimRows) {
+        const lkInfo = linksByClaim.get(c.id) ?? { count: 0, hasExact: false };
+        const arr = claimsByDisease.get(c.diseaseId) ?? [];
+        arr.push({
+          id: c.id,
+          sectionId: c.sectionId ?? null,
+          sectionTitle: c.sectionId ? (sectionTitleById.get(c.sectionId) ?? null) : null,
+          statementText: c.statementText,
+          originalScaleLabel: c.originalScaleLabel ?? null,
+          evidenceQualityLabel: c.evidenceQualityLabel ?? null,
+          strengthLabel: c.strengthLabel ?? null,
+          linkCount: lkInfo.count,
+          hasExactLocation: lkInfo.hasExact,
+          brazilianAlignmentStatus: appStatusByClaim.get(c.id) ?? null,
+        });
+        claimsByDisease.set(c.diseaseId, arr);
+      }
+
+      return diseaseRows.map((d) => ({
+        id: d.id,
+        name: d.name,
+        slug: d.slug,
+        specialtyName: d.specialtyName,
+        sections: sectionsByDisease.get(d.id) ?? [],
+        claims: claimsByDisease.get(d.id) ?? [],
+      }));
     },
     {
       env: runtimeEnv,

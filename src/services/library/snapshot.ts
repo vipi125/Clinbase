@@ -216,11 +216,15 @@ const snapshotClaimLinkSchema = z.object({
   sourceId: z.string().trim().min(1),
   sourceTitle: z.string().trim().min(1),
   sourceInstitution: z.string().trim().nullable().optional(),
+  sourceVersionLabel: z.string().trim().nullable().optional(),
+  sourcePublicationYear: z.number().int().min(1900).max(2100).nullable().optional(),
   sourceUrl: z.string().trim().nullable().optional(),
   doi: z.string().trim().nullable().optional(),
   pmid: z.string().trim().nullable().optional(),
   verificationStatus: z.enum(SOURCE_VERIFICATION_STATUSES).nullable().optional(),
   lastVerifiedAt: z.string().trim().nullable().optional(),
+  retractionNote: z.string().trim().nullable().optional(),
+  hasPosteriorUpdateAlert: z.boolean().optional(),
   abntCitation: z.string().trim().nullable().optional(),
   vancouverCitation: z.string().trim().nullable().optional(),
   precision: z.enum(LOCATION_PRECISIONS).default("partial"),
@@ -228,6 +232,25 @@ const snapshotClaimLinkSchema = z.object({
   deepLinkUrl: z.string().trim().nullable().optional(),
   locatorInstructions: z.string().trim().nullable().optional(),
   excerptNote: z.string().trim().nullable().optional(),
+});
+
+const snapshotBrazilianApplicabilitySchema = z.object({
+  id: z.string().trim().min(1),
+  claimId: z.string().trim().nullable().optional(),
+  alignmentStatus: z.enum(BRAZILIAN_ALIGNMENT_STATUSES),
+  internationalEvidenceNote: z.string().trim().nullable().optional(),
+  internationalRecommendationNote: z.string().trim().nullable().optional(),
+  brazilianSocietyNote: z.string().trim().nullable().optional(),
+  msProtocolNote: z.string().trim().nullable().optional(),
+  anvisaRegulatoryStatus: z.string().trim().nullable().optional(),
+  susIncorporationStatus: z.string().trim().nullable().optional(),
+  susAvailabilityNote: z.string().trim().nullable().optional(),
+  divergenceSummary: z.string().trim().nullable().optional(),
+  nationalSourceTitle: z.string().trim().nullable().optional(),
+  nationalSourceInstitution: z.string().trim().nullable().optional(),
+  nationalSourceVersion: z.string().trim().nullable().optional(),
+  nationalSourceUrl: z.string().trim().nullable().optional(),
+  lastVerifiedAt: z.string().trim().nullable().optional(),
 });
 
 const snapshotClaimSchema = z.object({
@@ -240,20 +263,9 @@ const snapshotClaimSchema = z.object({
   strengthLabel: z.string().trim().nullable().optional(),
   sortOrder: z.number().int().default(0),
   links: z.array(snapshotClaimLinkSchema).default([]),
-});
-
-const snapshotBrazilianApplicabilitySchema = z.object({
-  id: z.string().trim().min(1),
-  alignmentStatus: z.enum(BRAZILIAN_ALIGNMENT_STATUSES),
-  internationalEvidenceNote: z.string().trim().nullable().optional(),
-  internationalRecommendationNote: z.string().trim().nullable().optional(),
-  brazilianSocietyNote: z.string().trim().nullable().optional(),
-  msProtocolNote: z.string().trim().nullable().optional(),
-  anvisaRegulatoryStatus: z.string().trim().nullable().optional(),
-  susIncorporationStatus: z.string().trim().nullable().optional(),
-  susAvailabilityNote: z.string().trim().nullable().optional(),
-  divergenceSummary: z.string().trim().nullable().optional(),
-  lastVerifiedAt: z.string().trim().nullable().optional(),
+  brazilianApplicability: snapshotBrazilianApplicabilitySchema
+    .nullable()
+    .optional(),
 });
 
 const snapshotAlgorithmSchema = z.object({
@@ -366,11 +378,15 @@ export interface ChapterClaimSourceLinkItem {
   readonly sourceId: string;
   readonly sourceTitle: string;
   readonly sourceInstitution: string | null;
+  readonly sourceVersionLabel?: string | null;
+  readonly sourcePublicationYear?: number | null;
   readonly sourceUrl: string | null;
   readonly doi: string | null;
   readonly pmid: string | null;
   readonly verificationStatus: SourceVerificationStatus | null;
   readonly lastVerifiedAt: string | null;
+  readonly retractionNote?: string | null;
+  readonly hasPosteriorUpdateAlert?: boolean;
   readonly abntCitation: string | null;
   readonly vancouverCitation: string | null;
   readonly precision: LocationPrecision;
@@ -378,6 +394,25 @@ export interface ChapterClaimSourceLinkItem {
   readonly deepLinkUrl: string | null;
   readonly locatorInstructions: string | null;
   readonly excerptNote: string | null;
+}
+
+export interface ChapterBrazilianApplicabilityItem {
+  readonly id: string;
+  readonly claimId?: string | null;
+  readonly alignmentStatus: BrazilianAlignmentStatus;
+  readonly internationalEvidenceNote: string | null;
+  readonly internationalRecommendationNote: string | null;
+  readonly brazilianSocietyNote: string | null;
+  readonly msProtocolNote: string | null;
+  readonly anvisaRegulatoryStatus: string | null;
+  readonly susIncorporationStatus: string | null;
+  readonly susAvailabilityNote: string | null;
+  readonly divergenceSummary: string | null;
+  readonly nationalSourceTitle?: string | null;
+  readonly nationalSourceInstitution?: string | null;
+  readonly nationalSourceVersion?: string | null;
+  readonly nationalSourceUrl?: string | null;
+  readonly lastVerifiedAt: string | null;
 }
 
 export interface ChapterClaimEvidenceItem {
@@ -390,20 +425,7 @@ export interface ChapterClaimEvidenceItem {
   readonly strengthLabel: string | null;
   readonly sortOrder: number;
   readonly links: readonly ChapterClaimSourceLinkItem[];
-}
-
-export interface ChapterBrazilianApplicabilityItem {
-  readonly id: string;
-  readonly alignmentStatus: BrazilianAlignmentStatus;
-  readonly internationalEvidenceNote: string | null;
-  readonly internationalRecommendationNote: string | null;
-  readonly brazilianSocietyNote: string | null;
-  readonly msProtocolNote: string | null;
-  readonly anvisaRegulatoryStatus: string | null;
-  readonly susIncorporationStatus: string | null;
-  readonly susAvailabilityNote: string | null;
-  readonly divergenceSummary: string | null;
-  readonly lastVerifiedAt: string | null;
+  readonly brazilianApplicability?: ChapterBrazilianApplicabilityItem | null;
 }
 
 export interface ChapterAlgorithmItem {
@@ -577,6 +599,42 @@ export function parseDiseasePublishedSnapshot(
     retractionNote: ref.retractionNote ?? null,
   }));
 
+  const normalizeApplicability = (
+    item: z.infer<typeof snapshotBrazilianApplicabilitySchema>,
+  ): ChapterBrazilianApplicabilityItem => ({
+    id: item.id,
+    claimId: item.claimId ?? null,
+    alignmentStatus: item.alignmentStatus,
+    internationalEvidenceNote: item.internationalEvidenceNote ?? null,
+    internationalRecommendationNote:
+      item.internationalRecommendationNote ?? null,
+    brazilianSocietyNote: item.brazilianSocietyNote ?? null,
+    msProtocolNote: item.msProtocolNote ?? null,
+    anvisaRegulatoryStatus: item.anvisaRegulatoryStatus ?? null,
+    susIncorporationStatus: item.susIncorporationStatus ?? null,
+    susAvailabilityNote: item.susAvailabilityNote ?? null,
+    divergenceSummary: item.divergenceSummary ?? null,
+    nationalSourceTitle: item.nationalSourceTitle ?? null,
+    nationalSourceInstitution: item.nationalSourceInstitution ?? null,
+    nationalSourceVersion: item.nationalSourceVersion ?? null,
+    nationalSourceUrl: sanitizeSafeExternalUrl(item.nationalSourceUrl),
+    lastVerifiedAt: item.lastVerifiedAt ?? null,
+  });
+
+  const brazilianApplicability: ChapterBrazilianApplicabilityItem[] = (
+    snapshot.data.brazilianApplicability ?? []
+  ).map(normalizeApplicability);
+
+  const applicabilityByClaimId = new Map<
+    string,
+    ChapterBrazilianApplicabilityItem
+  >();
+  for (const item of brazilianApplicability) {
+    if (item.claimId && !applicabilityByClaimId.has(item.claimId)) {
+      applicabilityByClaimId.set(item.claimId, item);
+    }
+  }
+
   const claims: ChapterClaimEvidenceItem[] = [...(snapshot.data.claims ?? [])]
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((claim) => ({
@@ -593,11 +651,15 @@ export function parseDiseasePublishedSnapshot(
         sourceId: link.sourceId,
         sourceTitle: link.sourceTitle,
         sourceInstitution: link.sourceInstitution ?? null,
+        sourceVersionLabel: link.sourceVersionLabel ?? null,
+        sourcePublicationYear: link.sourcePublicationYear ?? null,
         sourceUrl: sanitizeSafeExternalUrl(link.sourceUrl),
         doi: link.doi ?? null,
         pmid: link.pmid ?? null,
         verificationStatus: link.verificationStatus ?? null,
         lastVerifiedAt: link.lastVerifiedAt ?? null,
+        retractionNote: link.retractionNote ?? null,
+        hasPosteriorUpdateAlert: Boolean(link.hasPosteriorUpdateAlert),
         abntCitation: link.abntCitation ?? null,
         vancouverCitation: link.vancouverCitation ?? null,
         precision: link.precision,
@@ -606,24 +668,10 @@ export function parseDiseasePublishedSnapshot(
         locatorInstructions: link.locatorInstructions ?? null,
         excerptNote: link.excerptNote ?? null,
       })),
+      brazilianApplicability: claim.brazilianApplicability
+        ? normalizeApplicability(claim.brazilianApplicability)
+        : (applicabilityByClaimId.get(claim.id) ?? null),
     }));
-
-  const brazilianApplicability: ChapterBrazilianApplicabilityItem[] = (
-    snapshot.data.brazilianApplicability ?? []
-  ).map((item) => ({
-    id: item.id,
-    alignmentStatus: item.alignmentStatus,
-    internationalEvidenceNote: item.internationalEvidenceNote ?? null,
-    internationalRecommendationNote:
-      item.internationalRecommendationNote ?? null,
-    brazilianSocietyNote: item.brazilianSocietyNote ?? null,
-    msProtocolNote: item.msProtocolNote ?? null,
-    anvisaRegulatoryStatus: item.anvisaRegulatoryStatus ?? null,
-    susIncorporationStatus: item.susIncorporationStatus ?? null,
-    susAvailabilityNote: item.susAvailabilityNote ?? null,
-    divergenceSummary: item.divergenceSummary ?? null,
-    lastVerifiedAt: item.lastVerifiedAt ?? null,
-  }));
 
   const algorithms: ChapterAlgorithmItem[] = (
     snapshot.data.algorithms ?? []

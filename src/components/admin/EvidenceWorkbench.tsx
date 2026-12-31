@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Trash2 } from "lucide-react";
 import {
   ALGORITHM_ORIGIN_LABELS,
   ALGORITHM_ORIGIN_TYPES,
@@ -13,14 +14,10 @@ import {
   type BrazilianAlignmentStatus,
   type LocationPrecision,
 } from "@/services/evidence/constants";
+import type { AdminEvidenceWorkbenchDiseaseSummary } from "@/services/evidence/evidence-service";
 
 export interface EvidenceWorkbenchProps {
-  readonly diseases: readonly {
-    id: string;
-    name: string;
-    slug: string;
-    specialtyName: string;
-  }[];
+  readonly diseases: readonly AdminEvidenceWorkbenchDiseaseSummary[];
   readonly specialties: readonly { id: string; slug: string; name: string }[];
   readonly sources: readonly {
     id: string;
@@ -39,13 +36,15 @@ export function EvidenceWorkbench({
 }: EvidenceWorkbenchProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [deletingClaimId, setDeletingClaimId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     kind: "ok" | "error";
     text: string;
   } | null>(null);
 
-  // 1. Afirmacao clinica + localizacao exata
+  // 1. Afirmacao clinica + secao inline + localizacao exata
   const [claimDiseaseId, setClaimDiseaseId] = useState(diseases[0]?.id ?? "");
+  const [claimSectionId, setClaimSectionId] = useState("");
   const [statementText, setStatementText] = useState("");
   const [recommendationSummary, setRecommendationSummary] = useState("");
   const [originalScaleLabel, setOriginalScaleLabel] = useState("");
@@ -65,8 +64,10 @@ export function EvidenceWorkbench({
   const [deepLinkUrl, setDeepLinkUrl] = useState("");
   const [locatorInstructions, setLocatorInstructions] = useState("");
 
-  // 2. Aplicabilidade brasileira
+  // 2. Aplicabilidade brasileira (por capitulo ou diretamente por afirmacao)
   const [appDiseaseId, setAppDiseaseId] = useState(diseases[0]?.id ?? "");
+  const [appClaimId, setAppClaimId] = useState("");
+  const [appNationalSourceId, setAppNationalSourceId] = useState("");
   const [alignmentStatus, setAlignmentStatus] =
     useState<BrazilianAlignmentStatus>("regulatory_pending_verification");
   const [intlRecNote, setIntlRecNote] = useState("");
@@ -92,6 +93,16 @@ export function EvidenceWorkbench({
   const [algAllowPrint, setAlgAllowPrint] = useState(false);
   const [algReviewed, setAlgReviewed] = useState(false);
 
+  const selectedClaimDisease = useMemo(
+    () => diseases.find((d) => d.id === claimDiseaseId) ?? null,
+    [diseases, claimDiseaseId],
+  );
+
+  const selectedAppDisease = useMemo(
+    () => diseases.find((d) => d.id === appDiseaseId) ?? null,
+    [diseases, appDiseaseId],
+  );
+
   async function handleCreateClaimAndLink(e: React.FormEvent) {
     e.preventDefault();
     if (!claimDiseaseId) return;
@@ -103,6 +114,7 @@ export function EvidenceWorkbench({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           diseaseId: claimDiseaseId,
+          sectionId: claimSectionId || null,
           statementText,
           recommendationSummary: recommendationSummary || null,
           originalScaleLabel: originalScaleLabel || null,
@@ -154,11 +166,17 @@ export function EvidenceWorkbench({
       setStatementText("");
       setRecommendationSummary("");
       setDocumentPage("");
+      setViewerPage("");
       setSectionLabel("");
+      setSubsectionLabel("");
+      setParagraphLabel("");
       setRecommendationNumber("");
+      setTableLabel("");
+      setDeepLinkUrl("");
+      setLocatorInstructions("");
       setFeedback({
         kind: "ok",
-        text: "Afirmação clínica e localização documental registradas com sucesso.",
+        text: "Recomendação clínica e localização documental registradas com sucesso.",
       });
       router.refresh();
     } finally {
@@ -166,9 +184,39 @@ export function EvidenceWorkbench({
     }
   }
 
+  async function handleDeleteClaim(claimId: string) {
+    setDeletingClaimId(claimId);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/admin/evidence/claims?id=${encodeURIComponent(claimId)}`,
+        { method: "DELETE" },
+      );
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      if (!res.ok) {
+        setFeedback({
+          kind: "error",
+          text:
+            data?.message ??
+            "Não foi possível remover a afirmação clínica selecionada.",
+        });
+        return;
+      }
+      setFeedback({
+        kind: "ok",
+        text: "Afirmação clínica removida do rascunho.",
+      });
+      router.refresh();
+    } finally {
+      setDeletingClaimId(null);
+    }
+  }
+
   async function handleSaveApplicability(e: React.FormEvent) {
     e.preventDefault();
-    if (!appDiseaseId) return;
+    if (!appDiseaseId && !appClaimId) return;
     setBusy(true);
     setFeedback(null);
     try {
@@ -176,7 +224,9 @@ export function EvidenceWorkbench({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          diseaseId: appDiseaseId,
+          diseaseId: appClaimId ? null : appDiseaseId,
+          claimId: appClaimId || null,
+          nationalSourceId: appNationalSourceId || null,
           alignmentStatus,
           internationalRecommendationNote: intlRecNote || null,
           brazilianSocietyNote: brSocietyNote || null,
@@ -198,7 +248,9 @@ export function EvidenceWorkbench({
       }
       setFeedback({
         kind: "ok",
-        text: "Avaliação de aplicabilidade brasileira registrada.",
+        text: appClaimId
+          ? "Aplicabilidade brasileira vinculada diretamente à recomendação selecionada."
+          : "Avaliação geral de aplicabilidade brasileira do capítulo registrada.",
       });
       router.refresh();
     } finally {
@@ -266,198 +318,283 @@ export function EvidenceWorkbench({
         </div>
       )}
 
-      {/* 1. Afirmacoes clinicas e localizacao exata */}
-      <section className="max-w-3xl space-y-4 border-b border-[var(--color-border-subtle)] pb-8">
+      {/* 1. Afirmacoes clinicas inline por secao + localizacao exata */}
+      <section className="max-w-4xl space-y-5 border-b border-[var(--color-border-subtle)] pb-8">
         <div>
           <p className="font-mono text-[11px] font-semibold tracking-[0.12em] text-[var(--color-text-muted)] uppercase">
-            Rastreabilidade exata
+            Rastreabilidade por afirmação clínica
           </p>
           <h2 className="text-base font-semibold text-[var(--color-brand-primary)]">
-            Vincular afirmação clínica à localização exata na fonte
+            Vincular recomendação clínica a uma seção do capítulo e à passagem
+            exata na fonte
           </h2>
         </div>
 
         {diseases.length === 0 ? (
           <p className="text-xs text-[var(--color-text-muted)]">
             Cadastre primeiro um capítulo clínico em Doenças para vincular
-            afirmações e localizações documentais.
+            recomendações e localizações documentais.
           </p>
         ) : (
-          <form onSubmit={handleCreateClaimAndLink} className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <select
+          <>
+            <form onSubmit={handleCreateClaimAndLink} className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <select
+                  required
+                  value={claimDiseaseId}
+                  onChange={(e) => {
+                    setClaimDiseaseId(e.target.value);
+                    setClaimSectionId("");
+                  }}
+                  aria-label="Capítulo clínico da recomendação"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+                >
+                  {diseases.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({d.specialtyName})
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={claimSectionId}
+                  onChange={(e) => setClaimSectionId(e.target.value)}
+                  aria-label="Seção do capítulo onde a recomendação será exibida"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+                >
+                  <option value="">Geral do capítulo (bloco de evidências)</option>
+                  {(selectedClaimDisease?.sections ?? []).map((sec) => (
+                    <option key={sec.id} value={sec.id}>
+                      Inline na seção: {sec.title}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={linkSourceId}
+                  onChange={(e) => setLinkSourceId(e.target.value)}
+                  aria-label="Publicação que sustenta a recomendação"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+                >
+                  <option value="">Sem fonte vinculada ainda</option>
+                  {sources.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title} ({s.institution}, {s.publicationYear})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <textarea
                 required
-                value={claimDiseaseId}
-                onChange={(e) => setClaimDiseaseId(e.target.value)}
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+                rows={2}
+                value={statementText}
+                onChange={(e) => setStatementText(e.target.value)}
+                placeholder="Recomendação ou afirmação clínica rastreável *"
+                className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] p-2.5 text-xs"
+              />
+
+              <input
+                type="text"
+                value={recommendationSummary}
+                onChange={(e) => setRecommendationSummary(e.target.value)}
+                placeholder="Contexto clínico resumido ou população-alvo (opcional)"
+                className="h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-3 text-xs"
+              />
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={originalScaleLabel}
+                  onChange={(e) => setOriginalScaleLabel(e.target.value)}
+                  placeholder="Classificação original (ex.: Classe I / Nível A)"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-3 text-xs"
+                />
+                <input
+                  type="text"
+                  value={evidenceQualityLabel}
+                  onChange={(e) => setEvidenceQualityLabel(e.target.value)}
+                  placeholder="Grau de evidência (ex.: GRADE Alta)"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-3 text-xs"
+                />
+                <input
+                  type="text"
+                  value={strengthLabel}
+                  onChange={(e) => setStrengthLabel(e.target.value)}
+                  placeholder="Força da recomendação (ex.: Forte)"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-3 text-xs"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-4">
+                <select
+                  value={precision}
+                  onChange={(e) =>
+                    setPrecision(e.target.value as LocationPrecision)
+                  }
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2 text-xs"
+                >
+                  {LOCATION_PRECISIONS.map((p) => (
+                    <option key={p} value={p}>
+                      {LOCATION_PRECISION_LABELS[p]}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={documentPage}
+                  onChange={(e) => setDocumentPage(e.target.value)}
+                  placeholder="Página documento"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={viewerPage}
+                  onChange={(e) => setViewerPage(e.target.value)}
+                  placeholder="Página PDF"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={recommendationNumber}
+                  onChange={(e) => setRecommendationNumber(e.target.value)}
+                  placeholder="Nº recomendação"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={sectionLabel}
+                  onChange={(e) => setSectionLabel(e.target.value)}
+                  placeholder="Seção na fonte"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={subsectionLabel}
+                  onChange={(e) => setSubsectionLabel(e.target.value)}
+                  placeholder="Subseção"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={paragraphLabel}
+                  onChange={(e) => setParagraphLabel(e.target.value)}
+                  placeholder="Parágrafo"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={tableLabel}
+                  onChange={(e) => setTableLabel(e.target.value)}
+                  placeholder="Tabela"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input
+                  type="url"
+                  value={deepLinkUrl}
+                  onChange={(e) => setDeepLinkUrl(e.target.value)}
+                  placeholder="Link direto para a passagem (https://...)"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-3 text-xs"
+                />
+                <input
+                  type="text"
+                  value={locatorInstructions}
+                  onChange={(e) => setLocatorInstructions(e.target.value)}
+                  placeholder="Instruções para localizar a passagem (quando não houver âncora)"
+                  className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-3 text-xs"
+                />
+              </div>
+
+              <input
+                type="hidden"
+                value={figureLabel}
+                onChange={(e) => setFigureLabel(e.target.value)}
+              />
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex h-9 items-center rounded-lg bg-[var(--color-brand-primary)] px-4 text-xs font-medium text-[var(--color-brand-primary-foreground)] disabled:opacity-60"
               >
-                {diseases.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.specialtyName})
-                  </option>
-                ))}
-              </select>
+                Salvar recomendação e localização
+              </button>
+            </form>
 
-              <select
-                value={linkSourceId}
-                onChange={(e) => setLinkSourceId(e.target.value)}
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
-              >
-                <option value="">Sem fonte vinculada ainda</option>
-                {sources.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title} ({s.institution}, {s.publicationYear})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* Afirmacoes ja cadastradas no capitulo selecionado */}
+            {selectedClaimDisease && selectedClaimDisease.claims.length > 0 && (
+              <div className="space-y-2 pt-2">
+                <p className="font-mono text-[10px] font-semibold tracking-wider text-[var(--color-text-muted)] uppercase">
+                  Recomendações registradas em {selectedClaimDisease.name} (
+                  {selectedClaimDisease.claims.length})
+                </p>
+                <div className="divide-y divide-[var(--color-border-subtle)] border-y border-[var(--color-border-subtle)]">
+                  {selectedClaimDisease.claims.map((cl) => (
+                    <div
+                      key={cl.id}
+                      className="flex flex-wrap items-start justify-between gap-3 py-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="font-medium text-[var(--color-text-primary)]">
+                          {cl.statementText}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[var(--color-text-muted)]">
+                          <span>
+                            Posição:{" "}
+                            <strong className="font-medium text-[var(--color-text-secondary)]">
+                              {cl.sectionTitle
+                                ? `Inline em "${cl.sectionTitle}"`
+                                : "Geral do capítulo"}
+                            </strong>
+                          </span>
+                          <span>
+                            Fontes: {cl.linkCount}
+                            {cl.hasExactLocation
+                              ? " (localização exata)"
+                              : cl.linkCount > 0
+                                ? " (parcial/pendente)"
+                                : " (sem fonte)"}
+                          </span>
+                          <span>
+                            Brasil:{" "}
+                            {cl.brazilianAlignmentStatus
+                              ? BRAZILIAN_ALIGNMENT_LABELS[
+                                  cl.brazilianAlignmentStatus
+                                ]
+                              : "Não avaliada"}
+                          </span>
+                        </div>
+                      </div>
 
-            <textarea
-              required
-              rows={2}
-              value={statementText}
-              onChange={(e) => setStatementText(e.target.value)}
-              placeholder="Afirmação clínica rastreável *"
-              className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] p-2.5 text-xs"
-            />
-
-            <div className="grid gap-3 sm:grid-cols-3">
-              <input
-                type="text"
-                value={originalScaleLabel}
-                onChange={(e) => setOriginalScaleLabel(e.target.value)}
-                placeholder="Escala original (ex.: AHA/ACC COR I / LOE A)"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-3 text-xs"
-              />
-              <input
-                type="text"
-                value={evidenceQualityLabel}
-                onChange={(e) => setEvidenceQualityLabel(e.target.value)}
-                placeholder="Qualidade (ex.: GRADE Alta)"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-3 text-xs"
-              />
-              <input
-                type="text"
-                value={strengthLabel}
-                onChange={(e) => setStrengthLabel(e.target.value)}
-                placeholder="Força (ex.: Recomendação forte)"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-3 text-xs"
-              />
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-4">
-              <select
-                value={precision}
-                onChange={(e) =>
-                  setPrecision(e.target.value as LocationPrecision)
-                }
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2 text-xs"
-              >
-                {LOCATION_PRECISIONS.map((p) => (
-                  <option key={p} value={p}>
-                    {LOCATION_PRECISION_LABELS[p]}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={documentPage}
-                onChange={(e) => setDocumentPage(e.target.value)}
-                placeholder="Página documento"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
-              />
-              <input
-                type="text"
-                value={viewerPage}
-                onChange={(e) => setViewerPage(e.target.value)}
-                placeholder="Página PDF"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
-              />
-              <input
-                type="text"
-                value={recommendationNumber}
-                onChange={(e) => setRecommendationNumber(e.target.value)}
-                placeholder="Nº recomendação"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
-              />
-              <input
-                type="text"
-                value={sectionLabel}
-                onChange={(e) => setSectionLabel(e.target.value)}
-                placeholder="Seção"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
-              />
-              <input
-                type="text"
-                value={subsectionLabel}
-                onChange={(e) => setSubsectionLabel(e.target.value)}
-                placeholder="Subseção"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
-              />
-              <input
-                type="text"
-                value={paragraphLabel}
-                onChange={(e) => setParagraphLabel(e.target.value)}
-                placeholder="Parágrafo / Tabela"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
-              />
-              <input
-                type="text"
-                value={tableLabel}
-                onChange={(e) => setTableLabel(e.target.value)}
-                placeholder="Tabela / Figura"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
-              />
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <input
-                type="url"
-                value={deepLinkUrl}
-                onChange={(e) => setDeepLinkUrl(e.target.value)}
-                placeholder="Link direto para a passagem (https://...)"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-3 text-xs"
-              />
-              <input
-                type="text"
-                value={locatorInstructions}
-                onChange={(e) => setLocatorInstructions(e.target.value)}
-                placeholder="Instruções para localizar a passagem (quando não houver âncora direta)"
-                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-3 text-xs"
-              />
-            </div>
-
-            <input
-              type="hidden"
-              value={figureLabel}
-              onChange={(e) => setFigureLabel(e.target.value)}
-            />
-            <input
-              type="hidden"
-              value={recommendationSummary}
-              onChange={(e) => setRecommendationSummary(e.target.value)}
-            />
-
-            <button
-              type="submit"
-              disabled={busy}
-              className="inline-flex h-9 items-center rounded-lg bg-[var(--color-brand-primary)] px-4 text-xs font-medium text-[var(--color-brand-primary-foreground)]"
-            >
-              Salvar afirmação e localização
-            </button>
-          </form>
+                      <button
+                        type="button"
+                        disabled={deletingClaimId === cl.id}
+                        onClick={() => handleDeleteClaim(cl.id)}
+                        className="inline-flex h-8 items-center gap-1 rounded border border-[var(--color-border-subtle)] px-2 text-[11px] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)] disabled:opacity-60"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        Remover
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
         )}
       </section>
 
-      {/* 2. Camada de Aplicabilidade Brasileira */}
-      <section className="max-w-3xl space-y-4 border-b border-[var(--color-border-subtle)] pb-8">
+      {/* 2. Camada de Aplicabilidade Brasileira (por afirmacao ou geral) */}
+      <section className="max-w-4xl space-y-4 border-b border-[var(--color-border-subtle)] pb-8">
         <div>
           <p className="font-mono text-[11px] font-semibold tracking-[0.12em] text-[var(--color-text-muted)] uppercase">
             Aplicabilidade no Brasil
           </p>
           <h2 className="text-base font-semibold text-[var(--color-brand-primary)]">
-            Registrar alinhamento entre evidência internacional e realidade
-            brasileira (ANVISA / CONITEC / SUS)
+            Registrar documento nacional, ANVISA, SUS e divergências por
+            recomendação ou capítulo
           </h2>
         </div>
 
@@ -468,11 +605,15 @@ export function EvidenceWorkbench({
           </p>
         ) : (
           <form onSubmit={handleSaveApplicability} className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <select
                 required
                 value={appDiseaseId}
-                onChange={(e) => setAppDiseaseId(e.target.value)}
+                onChange={(e) => {
+                  setAppDiseaseId(e.target.value);
+                  setAppClaimId("");
+                }}
+                aria-label="Capítulo para aplicabilidade brasileira"
                 className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
               >
                 {diseases.map((d) => (
@@ -483,10 +624,25 @@ export function EvidenceWorkbench({
               </select>
 
               <select
+                value={appClaimId}
+                onChange={(e) => setAppClaimId(e.target.value)}
+                aria-label="Recomendação específica para aplicabilidade brasileira"
+                className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+              >
+                <option value="">Aplicar ao capítulo inteiro</option>
+                {(selectedAppDisease?.claims ?? []).map((cl, idx) => (
+                  <option key={cl.id} value={cl.id}>
+                    Rec. {idx + 1}: {cl.statementText.slice(0, 68)}
+                  </option>
+                ))}
+              </select>
+
+              <select
                 value={alignmentStatus}
                 onChange={(e) =>
                   setAlignmentStatus(e.target.value as BrazilianAlignmentStatus)
                 }
+                aria-label="Estado de alinhamento brasileiro"
                 className="h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
               >
                 {BRAZILIAN_ALIGNMENT_STATUSES.map((st) => (
@@ -496,6 +652,23 @@ export function EvidenceWorkbench({
                 ))}
               </select>
             </div>
+
+            <select
+              value={appNationalSourceId}
+              onChange={(e) => setAppNationalSourceId(e.target.value)}
+              aria-label="Documento nacional correspondente"
+              className="h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] px-2.5 text-xs"
+            >
+              <option value="">
+                Documento nacional correspondente (opcional — selecione da
+                biblioteca de fontes)
+              </option>
+              {sources.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title} ({s.institution}, {s.publicationYear})
+                </option>
+              ))}
+            </select>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <input
@@ -539,14 +712,14 @@ export function EvidenceWorkbench({
               rows={2}
               value={divergenceSummary}
               onChange={(e) => setDivergenceSummary(e.target.value)}
-              placeholder="Eventuais divergências documentadas entre diretriz internacional e protocolo nacional"
+              placeholder="Divergências documentadas entre diretriz internacional e protocolo nacional"
               className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] p-2.5 text-xs"
             />
 
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex h-9 items-center rounded-lg bg-[var(--color-brand-primary)] px-4 text-xs font-medium text-[var(--color-brand-primary-foreground)]"
+              className="inline-flex h-9 items-center rounded-lg bg-[var(--color-brand-primary)] px-4 text-xs font-medium text-[var(--color-brand-primary-foreground)] disabled:opacity-60"
             >
               Registrar aplicabilidade brasileira
             </button>
@@ -555,7 +728,7 @@ export function EvidenceWorkbench({
       </section>
 
       {/* 3. Algoritmos e Fluxogramas */}
-      <section className="max-w-3xl space-y-4">
+      <section className="max-w-4xl space-y-4">
         <div>
           <p className="font-mono text-[11px] font-semibold tracking-[0.12em] text-[var(--color-text-muted)] uppercase">
             Protocolos visuais e direitos autorais
@@ -663,7 +836,7 @@ export function EvidenceWorkbench({
               rows={4}
               value={algDiagram}
               onChange={(e) => setAlgDiagram(e.target.value)}
-              placeholder="Passos estruturados do fluxograma (1 passo por linha; ex.: 1. Avaliar estabilidade hemodinâmica -> Se instável: cardioversão sincronizada)"
+              placeholder="Passos estruturados do fluxograma (1 passo por linha)"
               className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-canvas)] p-2.5 font-mono text-xs"
             />
 
@@ -692,7 +865,7 @@ export function EvidenceWorkbench({
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex h-9 items-center rounded-lg bg-[var(--color-brand-primary)] px-4 text-xs font-medium text-[var(--color-brand-primary-foreground)]"
+              className="inline-flex h-9 items-center rounded-lg bg-[var(--color-brand-primary)] px-4 text-xs font-medium text-[var(--color-brand-primary-foreground)] disabled:opacity-60"
             >
               Salvar algoritmo / fluxograma
             </button>
