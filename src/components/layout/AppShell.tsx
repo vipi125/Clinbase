@@ -2,12 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Menu, PanelLeftClose, PanelLeftOpen, Search, User } from "lucide-react";
+import { Menu, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { ClinbaseLogo } from "@/components/brand/ClinbaseLogo";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { ClinicalSidebar } from "@/components/layout/ClinicalSidebar";
 import { GlobalSearchDialog } from "@/components/layout/GlobalSearchDialog";
 import { ClinicalDisclaimer } from "@/components/layout/ClinicalDisclaimer";
+import { SessionAccountControl } from "@/components/auth/SessionAccountControl";
 
 export interface AppShellProps {
   children: React.ReactNode;
@@ -107,21 +108,10 @@ export function AppShell({ children }: AppShellProps) {
           </button>
         </div>
 
-        {/* Direita: Tema Claro/Escuro/Sistema + Acesso Gratuito */}
+        {/* Direita: Tema Claro/Escuro/Sistema + Acesso de Conta */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <ThemeToggle />
-
-          <Link
-            href="/entrar"
-            aria-label="Entrar ou criar conta gratuita"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] px-2.5 text-xs font-medium text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-subtle)] sm:px-3"
-          >
-            <User
-              className="h-3.5 w-3.5 text-[var(--color-text-secondary)]"
-              aria-hidden="true"
-            />
-            <span className="hidden md:inline">Entrar</span>
-          </Link>
+          <SessionAccountControl />
         </div>
       </header>
 

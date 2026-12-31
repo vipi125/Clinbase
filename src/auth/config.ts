@@ -265,6 +265,21 @@ export function createClinbaseAuth(
         });
       },
     },
+    emailVerification: {
+      sendOnSignUp: false,
+      autoSignInAfterVerification: true,
+      async sendVerificationEmail({ user, url, token }) {
+        if (!emailTransport.sendVerificationEmail) {
+          return;
+        }
+        await emailTransport.sendVerificationEmail({
+          to: user.email,
+          userName: user.name,
+          verificationUrl: url,
+          token,
+        });
+      },
+    },
     session: {
       expiresIn: 60 * 60 * 24 * 7, // 7 dias
       updateAge: 60 * 60 * 24, // renova apos 24h de atividade

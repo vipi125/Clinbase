@@ -31,7 +31,20 @@ export {
   type AuthEmailTransport,
   type LocalEmailDeliverySink,
   type PasswordResetEmailPayload,
+  type VerificationEmailPayload,
 } from "./email-transport";
+export {
+  mapAuthErrorToMessage,
+  type AuthClientErrorLike,
+} from "./error-messages";
+export {
+  buildSignInRedirectHref,
+  sanitizeReturnPath,
+} from "./navigation";
+export {
+  requirePrivatePageAccess,
+  type PrivatePageAccessResult,
+} from "./page-guard";
 export {
   forgotPasswordInputSchema,
   PROFESSIONAL_CATEGORIES,
