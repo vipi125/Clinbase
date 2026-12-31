@@ -16,10 +16,16 @@ Este diretório concentra a documentação estratégica, arquitetural, clínica,
 
 ## Status Atual do Projeto
 
-- **Versão documental:** **v1.3** (consolidada — Bloco 1.2.0 concluído; aguardando aprovação para iniciar o Bloco 1.2.1)
-- **Implementado:** Documentação v1.3 em `/docs`, casca visual da Etapa 1.1 com refinamento editorial (Ondas 1–4), 4 especialidades-piloto (Cardiologia, Clínica Médica, Emergência e Urologia), rota `/documentos` e skill editorial em `.agents/`
-- **Simulado:** Nenhum
-- **Planejado:** Etapa 1.2 (Blocos 1.2.1 a 1.2.4 — Cloudflare Workers/OpenNext, Neon PostgreSQL, Hyperdrive, Better Auth, RLS e migrações), Etapas 1.3 a 1.8 e Fases 2–4 (ver [ROADMAP.md](./product/ROADMAP.md))
+- **Governança permanente:** consolidada em [PROJECT_GOVERNANCE.md](./PROJECT_GOVERNANCE.md), com regra operacional ativa em [`.agents/rules/clinbase-governance.md`](../.agents/rules/clinbase-governance.md) e ponto de entrada em [`AGENTS.md`](../AGENTS.md).
+- **Versão documental:** **v1.3** (infraestrutura Cloudflare Workers/OpenNext + Neon PostgreSQL + Hyperdrive + Drizzle + Better Auth + `FORCE RLS` + Inteligência Científica/SUS).
+- **Implementado e validado em desenvolvimento (`clinbase_dev`):**
+  - Identidade visual editorial (Proposta A), tema claro/escuro e **29 especialidades ativas** na taxonomia.
+  - Camada de banco PostgreSQL (migrações `0000`–`0006`), `ActorContext`, `ENABLE/FORCE RLS` e imutabilidade de `content_versions`, `audit_logs` e `source_verification_logs`.
+  - Autenticação Better Auth, perfil expandido com localização por CEP e fluxo de verificação de e-mail em desenvolvimento.
+  - Biblioteca Clínica conectada ao Neon (`/biblioteca`, `/biblioteca/[slug]`) e leitura de capítulos via `published_snapshot` imutável (`/biblioteca/[slug]/[diseaseSlug]`).
+  - Núcleo Editorial (`/admin/*`) com fluxo formal `Rascunho → Em revisão → Aprovado → Publicado`.
+  - Inteligência Científica, Citações ABNT/Vancouver, Aplicabilidade Brasileira, Algoritmos, RENAME/SUS e Monitoramento (`/evidencias`, `/admin/fontes`, `/admin/evidencias`, `/admin/sus`, `/admin/monitoramento`), com catálogo real de 166 organizações científicas cobrindo as 29 especialidades.
+- **Em preparação (sem conteúdo clínico fictício):** curadoria dos primeiros capítulos clínicos reais, Farmacologia funcional, Prescrições funcionais, Documentos Médicos funcionais, busca global no PostgreSQL e ambiente de produção. (Ver [ROADMAP.md](./product/ROADMAP.md) e [DEVELOPMENT_GUIDE.md](./DEVELOPMENT_GUIDE.md).)
 
 ## Convenção de Origem das Decisões
 
@@ -30,6 +36,10 @@ Este diretório concentra a documentação estratégica, arquitetural, clínica,
 ---
 
 ## Mapa da Documentação
+
+### 0. Governança e Desenvolvimento (`/docs`)
+- [PROJECT_GOVERNANCE.md](./PROJECT_GOVERNANCE.md) — Constituição e governança permanente da CLINBASE (identidade inalterável, hierarquia de decisões, controle de escopo, qualidade e limites de autonomia).
+- [DEVELOPMENT_GUIDE.md](./DEVELOPMENT_GUIDE.md) — Guia prático de execução local, verificação de ambiente (`dev:check`) e testes.
 
 ### 1. Produto (`/docs/product`)
 - [PRODUCT_VISION.md](./product/PRODUCT_VISION.md) — Visão, posicionamento, público-alvo, diferenciais e mapa dos 8 módulos.
@@ -47,7 +57,7 @@ Este diretório concentra a documentação estratégica, arquitetural, clínica,
 - [UI_GUIDELINES.md](./design/UI_GUIDELINES.md) — Diretrizes de layout, sumário hierárquico, busca global, prescrições e responsividade.
 
 ### 4. Governança Clínica e Conteúdo (`/docs/clinical`)
-- [CONTENT_MODEL.md](./clinical/CONTENT_MODEL.md) — Taxonomia (18 especialidades / 4 piloto), estados de maturidade, farmacologia, regras de receituário e Módulo 08.
+- [CONTENT_MODEL.md](./clinical/CONTENT_MODEL.md) — Taxonomia (29 especialidades / 4 frentes iniciais), estados de maturidade, farmacologia, regras de receituário e Módulo 08.
 - [SOURCE_POLICY.md](./clinical/SOURCE_POLICY.md) — Política de fontes científicas, governamentais e normativas (ANVISA, CFM, MS), direitos autorais e restrições de IA.
 - [EDITORIAL_POLICY.md](./clinical/EDITORIAL_POLICY.md) — Fluxo de revisão editorial, versionamento imutável, rollback formal e governança da Declaração de Óbito.
 
