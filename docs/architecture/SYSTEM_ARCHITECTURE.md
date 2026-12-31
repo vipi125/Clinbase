@@ -20,6 +20,7 @@
 3. **Independência entre conteúdo e interface:** todo conhecimento clínico reside no PostgreSQL e é acessado exclusivamente via `src/domain` e `src/services`.
 4. **Integridade de versões clínicas (`published_snapshot`):** leitores visualizam apenas estados congelados e revisados; edições em andamento nunca contaminam o conteúdo no ar.
 5. **Defesa em profundidade real e honesta:** `ActorContext` (servidor) + Zod (allow-list) + transações com `set_config(..., true)` + `FORCE ROW LEVEL SECURITY` no PostgreSQL — reconhecendo explicitamente o papel e os limites de cada camada.
+6. **Independência entre região de infraestrutura e localização geográfica do usuário:** a região do banco Neon (`aws-sa-east-1`) e o placement do Worker atendem exclusivamente a critérios de infraestrutura (latência, residência de dados no Brasil e disponibilidade). A localização usada em consultas de preços de medicamentos é estritamente um atributo de negócio configurável pelo usuário (CEP, município e UF) ou informado temporariamente na consulta — jamais acoplado à localização do servidor ou fixado em São Paulo.
 
 ---
 
@@ -31,7 +32,7 @@
 | --- | --- | --- |
 | **Aplicação Web & Servidor** | **Next.js 15 (App Router) + React 19 + TypeScript (`strict`) + Tailwind CSS 4 + `next-themes`** | Preserva `next build` autêntico e portabilidade total |
 | **Hospedagem & Runtime** | **Cloudflare Workers** via **`@opennextjs/cloudflare` (OpenNext)** | Flag `nodejs_compat`, `observability.enabled = true`, `observability.traces.enabled = true`, placement próximo a `aws-sa-east-1` |
-| **Banco de Dados** | **Neon PostgreSQL — região São Paulo (`aws-sa-east-1`)** | Residência de dados no Brasil; extensões `pgcrypto`, `unaccent`, `pg_trgm`, futuro `pgvector` |
+| **Banco de Dados** | **Neon PostgreSQL (`aws-sa-east-1`)** | Decisão de **infraestrutura** (latência, disponibilidade e residência de dados no Brasil — independente da localização dos usuários/preços); extensões `pgcrypto`, `unaccent`, `pg_trgm`, futuro `pgvector` |
 | **Conexão Edge → Banco** | **Cloudflare Hyperdrive** (`caching.disabled = true` no binding principal) | Transaction pooling seguro para RLS; nunca usar cache padrão de 60s em rotas com contexto de usuário |
 | **ORM & Driver** | **Drizzle ORM (`drizzle-orm/node-postgres` + `pg`)** | Cliente instanciado por requisição (nunca singleton global no Worker) |
 | **Migrações SQL** | **Drizzle Kit + SQL explícito** via `DIRECT_DATABASE_URL` | Fora do Worker e fora do Hyperdrive; executadas pela role privilegiada `clinbase_migrator` |
@@ -132,7 +133,45 @@ Toda consulta ou escrita nas tabelas clínicas executa obrigatoriamente dentro d
 
 ### 6.5 Proteção de Dados dos Usuários e Garantia Zero PHI
 - **Zero dados de pacientes (PHI) no servidor:** nem o núcleo clínico nem o **Módulo 08 (Documentos Médicos)** enviam ou armazenam dados de pacientes no Neon. O **Modo de Preenchimento** roda 100% na memória efêmera do navegador (client-side), sem chamadas de gravação ao backend.
-- Dados pessoais dos usuários (nome, e-mail, categoria autodeclarada, UF/município, favoritos, histórico) residem no Brasil (`aws-sa-east-1`), isolados por `user_id` via RLS, com exclusão/limpeza sob demanda (LGPD).
+- Dados pessoais dos usuários (nome, e-mail, categoria autodeclarada, localização padrão por CEP/município/UF, favoritos, histórico) residem no Brasil (`aws-sa-east-1`), isolados por `user_id` via RLS, com exclusão/limpeza sob demanda (LGPD). Eventual geolocalização automática futura será estritamente opt-in (mediante autorização explícita do usuário), convertida em CEP/município/UF sem persistir coordenadas precisas de GPS sem necessidade.
+
+### 6.6 Contexto Geográfico de Consulta (`LocationContext`) e Arquitetura Desacoplada de Fornecedores de Preços (Módulo 06)
+- **Separação de contextos geográficos:**
+  1. **Localização padrão da conta (persistida em `public.profiles`):** CEP, município (com código IBGE) e UF, configurável e alterável a qualquer momento nas configurações da conta.
+  2. **Localização temporária de consulta (efêmera):** parâmetro explícito na consulta/interface que sobrescreve o filtro regional apenas naquela visualização, sem alterar a localização padrão salva na conta.
+  3. **Geolocalização automática (evolução futura — Fase 3):** acionada exclusivamente sob autorização explícita do usuário no navegador para preencher CEP/município/UF.
+- **Arquitetura extensível de fornecedores (desacoplada do núcleo clínico):**
+  - A Biblioteca Clínica (Módulo 01) e a Farmacologia (Módulo 02) não conhecem nem dependem de nenhuma rede de farmácia. Toda consulta comercial passa por uma camada dedicada de orquestração e adaptadores plugáveis (`PharmacyPriceProvider`), permitindo adicionar, substituir ou remover fornecedores sem impacto no núcleo clínico.
+  - **Redes candidatas em avaliação (não confirmadas):** prioridade inicial no Sul do Brasil (*Farmácias São João*, *Panvel*, *Farmácias Associadas*) e possíveis expansões nacionais (*Pague Menos*, *Droga Raia*). Cada adaptador só é ativado após verificação formal do mecanismo autorizado (API oficial, parceria B2B, feed homologado ou agregador autorizado) — **proibido scraping sem verificação jurídica e autorização prévia**.
+
+```mermaid
+flowchart LR
+    UI["Ficha Farmacológica / Comparador\n(LocationContext: CEP/Município/UF\npadrão ou temporário)"] --> Orch["RegionalPriceAggregator\n(Seleção por cobertura + cache + validade)"]
+
+    Orch --> CMED["CMEDRegulatoryProvider\n(Teto regulatório PMC por UF/ICMS — separado)"]
+    Orch --> Reg["PharmacyProviderRegistry\n(Adaptadores plugáveis — desacoplados)"]
+
+    Reg --> A1["Adaptador Candidato 1\n(ex.: São João — Sul)"]
+    Reg --> A2["Adaptador Candidato 2\n(ex.: Panvel — Sul)"]
+    Reg --> A3["Adaptador Candidato 3\n(ex.: Associadas — Sul)"]
+    Reg --> AN["Adaptadores Futuros\n(ex.: Pague Menos, Droga Raia, Agregadores)"]
+
+    A1 --> Norm["MedicationOfferNormalizer\n(1. Match idêntico: ativo+conc+forma+apres+fabricante\n2. Grupos separados: genéricos e similares equivalentes)"]
+    A2 --> Norm
+    A3 --> Norm
+    AN --> Norm
+
+    Norm --> Out["Resposta Canônica Comparável\n• CMED separado de preços comerciais\n• Idênticos vs. alternativas equivalentes em grupos separados\n• Condições: normal / promo / fidelidade / convênio\n• Estados: disponível / indisponível / sem preço /\n  não encontrado / fora de cobertura\n• Menor preço encontrado nas fontes consultadas"]
+```
+
+- **Contratos obrigatórios da camada de preços:**
+  1. **Cobertura geográfica variável (inclusive por loja em redes associativas):** cada adaptador declara sua matriz de cobertura (UF, município, faixas de CEP ou estabelecimento associado, sem presumir tabela comercial única para toda a rede); o orquestrador só consulta fontes aplicáveis e nunca recorre silenciosamente a São Paulo.
+  2. **Normalização farmacológica em dois níveis:**
+     - *Produtos comercialmente idênticos:* comparação direta somente quando houver equivalência integral em **princípio ativo (DCB), concentração, forma farmacêutica, apresentação e fabricante** (e EAN/registro ANVISA quando disponível) — **fabricantes diferentes nunca são tratados como o mesmo produto**.
+     - *Alternativas farmacêuticas equivalentes:* opções **genéricas**, **similares** e de **referência** com mesmo princípio ativo, concentração, forma farmacêutica e apresentação compatível podem ser exibidas em **grupos separados**, sempre com identificação clara de categoria e fabricante.
+  3. **Condições comerciais explícitas:** cada oferta separa **preço normal, preço promocional, desconto de fidelidade, convênio/PBM e outras condições**, preservando origem, fornecedor, localização consultada, abrangência geográfica, data/hora da coleta (`collected_at`) e validade (`expires_at`).
+  4. **Quatro estados negativos distintos:** o contrato distingue explicitamente `no_price_reported` (ausência de preço), `product_not_found` (produto não encontrado no catálogo da rede), `confirmed_unavailable` (indisponibilidade confirmada/sem estoque) e `out_of_coverage` (ausência de cobertura da fonte para o CEP/município).
+  5. **Isolamento de falhas e comparação honesta:** erro, timeout ou remoção de um fornecedor não afeta a leitura clínica nem as demais redes; o comparador pode destacar o **menor preço encontrado entre as redes consultadas**, nunca afirmando que se trata do menor preço existente no mercado e mantendo CMED em bloco separado.
 
 ---
 

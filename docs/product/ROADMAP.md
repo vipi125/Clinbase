@@ -37,7 +37,7 @@ Executada em **5 blocos pequenos e verificáveis**:
 - **Bloco 1.2.0 (Documentação v1.3 — CONCLUÍDO):** Alinhamento documental da arquitetura de referência Cloudflare Workers (`@opennextjs/cloudflare`) + Hyperdrive (`caching.disabled = true`) + Neon `aws-sa-east-1` + Drizzle + Better Auth + R2 + Expand/Contract.
 - **Bloco 1.2.1 (Configuração Cloudflare + Dependências):** Instalação de `drizzle-orm`, `pg`, `zod`, `better-auth`, `drizzle-kit`, `@opennextjs/cloudflare` e `wrangler`; criação de `wrangler.jsonc` (`nodejs_compat`, `observability.enabled` + `traces.enabled`, placement próximo a `aws-sa-east-1`, binding Hyperdrive sem cache), `open-next.config.ts` e `.env.example`; validação de build local Next.js + OpenNext.
 - **Bloco 1.2.2 (Schema Drizzle + Migrações SQL v1.3):** Schema completo dos 8 módulos + schema `auth` (Better Auth separado), função `immutable_unaccent`, roles `clinbase_migrator`/`clinbase_auth`/`clinbase_app`, triggers de imutabilidade em `content_versions` e proteção de `profiles.role`, `FORCE ROW LEVEL SECURITY` via `set_config(..., true)`, `CHECK` anti-ciclo e seed estrutural das 18 especialidades (sem dados médicos fictícios).
-- **Bloco 1.2.3 (Better Auth, `ActorContext`, `withActorTransaction` e Telas):** Implementação do Better Auth com transações atômicas próprias, `getActorContext()`, `withActorTransaction()` (garantindo `set_config(..., true)` e queries protegidas na mesma transação), rotas `/entrar`, `/cadastro` e `/perfil` com autodeclaração (nunca apresentada como verificação), UF/município e tema.
+- **Bloco 1.2.3 (Better Auth, `ActorContext`, `withActorTransaction` e Telas):** Implementação do Better Auth com transações atômicas próprias, `getActorContext()`, `withActorTransaction()` (garantindo `set_config(..., true)` e queries protegidas na mesma transação), rotas de autenticação (`/entrar`, `/cadastro`, `/recuperar-senha`, `/redefinir-senha`, `/verificar-email`) e proteção server-side das rotas privadas (`/conta`, `/favoritos`, `/historico`). Configurações completas do perfil — incluindo autodeclaração (nunca apresentada como verificação), tema e localização configurável por **CEP, município e UF** (alterável a qualquer momento, via evolução Expand/Contract em `public.profiles`) — seguem na evolução incremental da conta.
 - **Bloco 1.2.4 (Validação Real no Neon `dev` + Testes de Segurança, Pooling e Imutabilidade):** Execução das migrações via `DIRECT_DATABASE_URL` no ambiente independente `dev` (zero dados reais de produção), seed das 18 especialidades e bateria de testes reais validando: imutabilidade de `content_versions` sob `clinbase_app`, bloqueio de alteração de `profiles.role`, chamadas diretas negadas às APIs como `anon`/`reader`, isolamento concorrente de `set_config(..., true)` sob pooling transacional e login/cadastro no navegador.
 - **Entregável verificável:** Infraestrutura Cloudflare + Neon + Better Auth + Drizzle validada ponta a ponta, com separação estrita de migrações vs. runtime e zero credencial administrativa no Worker.
 
@@ -63,7 +63,7 @@ Executada em **5 blocos pequenos e verificáveis**:
 ### Etapa 1.6 — Experiência Clínica: Catálogo Farmacológico, Regras de Receituário e Prescrições Copiáveis
 - Catálogo pesquisável/filtrável de medicamentos + Ficha Farmacológica completa (incluindo a seção **Requisitos de prescrição e dispensação** com tipo de receituário, vias, retenção, validade, limite de quantidade, notificação específica, tratamento prolongado e versão vigente do modelo oficial) + Drawer rápido a partir de doenças e prescrições.
 - Visualização de prescrições por contexto com diferenciação de doses (administração/diária/peso/máxima) e botões de **Copiar item** e **Copiar prescrição completa**.
-- Exibição estrita de SUS e dados econômicos **apenas quando existirem dados reais e fontes confiáveis** (caso contrário, estado transparente).
+- Exibição estrita de SUS e dados econômicos **apenas quando existirem dados reais e fontes confiáveis** (caso contrário, estado transparente), respeitando a localização configurada pelo usuário (CEP/município/UF) ou uma localização temporária na consulta, sem região fixa e diferenciando preço regulatório (CMED), preço comercial encontrado e disponibilidade local.
 - **Entregável verificável:** Integração bidirecional Doença ↔ Protocolo ↔ Prescrição ↔ Medicamento/Receituário testada de ponta a ponta.
 
 ### Etapa 1.7 — Busca Médica Global, Favoritos, Histórico e Prontidão do Núcleo MVP
@@ -89,17 +89,27 @@ Executada em **5 blocos pequenos e verificáveis**:
 ---
 
 ## Fase 2 — Fontes Oficiais Brasileiras, Protocolos Avançados e Fluxogramas
-- Ingestão assistida e estruturada de bases oficiais (após verificação técnica e legal de formato/licença): RENAME, CONITEC (PCDTs), CMED (teto regulatório claramente separado de preço real) e referências ANVISA.
+- Ingestão assistida e estruturada de bases oficiais (após verificação técnica e legal de formato/licença): RENAME, CONITEC (PCDTs), CMED (**preço regulatório / teto PMC por alíquota de ICMS**, com fonte, data de referência e abrangência estadual/nacional claramente separadas de preço comercial) e referências ANVISA.
 - Expansão progressiva das demais especialidades cadastradas.
 - Comparador lado a lado de medicamentos e alternativas terapêuticas.
 - Fluxogramas e algoritmos clínicos interativos + pastas/coleções de favoritos e notas privadas do usuário.
 
 ---
 
-## Fase 3 — Inteligência Econômica Regional (Módulo 06 Completo)
-- Contratação/integração de fonte autorizada de preços praticados em farmácias por UF/município.
-- Estimativa de custo por tratamento completo cruzando prescrição, apresentações comerciais e faixas regionais.
-- Comparação econômica entre opções terapêuticas (genérico, similar, referência e disponibilidade validada no SUS).
+## Fase 3 — Inteligência Econômica Regional e Integração Progressiva com Redes de Farmácias (Módulo 06 Completo)
+- **3.1 Descoberta comercial, técnica e jurídica das redes candidatas (sem scraping não autorizado):**
+  - Validação direta junto às redes candidatas diferenciando **API pública aberta**, **integração B2B homologada**, **programa de afiliados** (não presumindo preços/estoque por CEP), **catálogo online** e **parceria ainda não confirmada**, conforme o registro datado de evidências em [TECHNICAL_DECISIONS.md](../architecture/TECHNICAL_DECISIONS.md).
+  - **Prioridade inicial (Sul do Brasil — candidatas em avaliação):** *Farmácias São João*, *Panvel* e *Farmácias Associadas* (considerando possibilidade de preços/estoques individualizados por estabelecimento associado).
+  - **Possíveis expansões nacionais (candidatas em avaliação):** *Pague Menos* e *Droga Raia* (sem considerar programas inativos ou registros históricos como integrações disponíveis).
+- **3.2 Evolução de schema (Expand/Contract) e núcleo desacoplado de fornecedores:**
+  - Evolução de `public.profiles` (`postal_code`/CEP) e do modelo de preços (`price_providers`, condições comerciais estruturadas, `geographic_scope` incluindo unidade associada quando aplicável, `postal_code`, `availability_status` com 4 estados negativos e `expires_at`), sem acoplar Biblioteca Clínica ou Farmacologia aos fornecedores.
+  - Implementação da interface `PharmacyPriceProvider`, registro de adaptadores e camada `MedicationOfferNormalizer` separando **comparação direta de produtos comercialmente idênticos** (mesmo princípio ativo, concentração, forma farmacêutica, apresentação e fabricante) da **apresentação em grupos separados de alternativas farmacêuticas equivalentes** (genéricos e similares, com fabricante e categoria identificados).
+- **3.3 Integração progressiva dos primeiros adaptadores autorizados e localização dinâmica:**
+  - Consultas orientadas pelo CEP/município/UF padrão da conta (alterável a qualquer momento), com **seleção temporária de outra localização durante a consulta** sem modificar o padrão da conta e **geolocalização automática opt-in** (sempre mediante autorização expressa).
+  - Diferenciação explícita entre **preço normal, promocional, fidelidade, convênio e outras condições comerciais**, além dos 4 estados negativos (**ausência de preço, produto não encontrado, indisponibilidade confirmada e ausência de cobertura da fonte**).
+- **3.4 Comparador regional multi-redes e expansão nacional:**
+  - Comparação lado a lado entre redes integradas com destaque para o **menor preço encontrado entre as fontes consultadas** (jamais afirmando ser o menor preço existente no mercado), mantendo **CMED (preço regulatório)** rigorosamente separado e exibindo origem, fornecedor, localização consultada, data/hora da coleta, condições comerciais e validade do dado.
+  - Adição progressiva de novos adaptadores (expansão nacional candidata e outras redes/agregadores autorizados) sem alterações no núcleo clínico ou farmacológico.
 
 ---
 

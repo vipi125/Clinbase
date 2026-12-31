@@ -47,7 +47,7 @@ flowchart TD
     App --> Search
     App --> Fav["/favoritos — Itens Salvos (Apenas Autenticado)"]
     App --> Hist["/historico — Consultas Recentes (Apenas Autenticado)"]
-    App --> Profile["/perfil — Conta, Autodeclaração, Região e Tema (Apenas Autenticado)"]
+    App --> Profile["/conta e /perfil — Conta, Autodeclaração, Localização (CEP/Município/UF) e Tema (Apenas Autenticado)"]
 
     App --> Admin["/admin (Restrito por ActorContext + RBAC)"]
     Admin --> AdminDash["/admin — Fila Editorial, Alertas de Impacto e Auditoria"]
@@ -73,7 +73,7 @@ flowchart TD
 1. Usuário cria conta gratuita (nome, e-mail, senha) e aceita Termos de Uso, Política de Privacidade e Aviso Legal Clínico.
 2. Informa de forma simples:
    - **Categoria profissional autodeclarada:** `Estudante`, `Interno`, `Residente` ou `Médico` *(sem exigência de CRM/comprovante; claramente registrada como autodeclaração, nunca exibida como perfil verificado)*.
-   - **Estado (UF) e Município/Região** (opcional, para contexto futuro de SUS local e preços).
+   - **Localização geográfica padrão (CEP, Município e UF)** (opcional, configurável e alterável a qualquer momento nas configurações da conta, sem região fixa padrão; durante consultas de preços será possível escolher outra localização temporariamente sem alterar o padrão da conta, além de geolocalização automática futura mediante autorização expressa).
    - **Preferência de tema:** Sistema, Claro ou Escuro.
 3. Passa a ter acesso completo a todos os conteúdos publicados, favoritos e histórico de consultas.
 
@@ -98,6 +98,15 @@ flowchart TD
    - **Modo de Aprendizagem:** consulta finalidade, quando utilizar, quem pode emitir, base legal/normativa vigente, orientação campo a campo e erros frequentes.
    - **Modo de Preenchimento:** visualiza o formulário ou modelo oficial com explicação de cada campo e pode preencher um rascunho utilizando exclusivamente dados informados por ele.
 4. **Garantia de privacidade e conformidade:** os dados preenchidos pelo profissional permanecem **100% na memória local do navegador (client-side)** — nada é transmitido ou salvo no servidor do CLINBASE, preservando a regra de Zero PHI. Para documentos oficiais controlados (como DO e receituários físicos ANVISA), o sistema apresenta orientações e link/modelo oficial vigente, sem gerar PDF informal substitutivo.
+
+### Fluxo 6 — Consulta e Comparação Regional de Preços de Medicamentos (Fase 3) `[Fundador]`
+1. Na ficha de um medicamento ou apresentação, o sistema identifica o contexto geográfico ativo: **CEP/município/UF padrão da conta** (configurável a qualquer momento) ou uma **localização temporária** escolhida apenas para aquela consulta (sem sobrescrever o padrão salvo na conta; futuramente com opção opt-in de geolocalização autorizada).
+2. Quando houver fontes autorizadas integradas para a apresentação consultada, a interface exibe em **blocos rigorosamente separados**:
+   - **Referência regulatória (CMED):** teto PMC aplicável à UF/ICMS, com edição/data de referência e abrangência estadual/nacional.
+   - **Comparação direta de produtos comercialmente idênticos:** ofertas entre redes consultadas para o **mesmo produto** (mesmo princípio ativo, concentração, forma farmacêutica, apresentação e **mesmo fabricante**), indicando **preço normal, promocional, fidelidade, convênio ou outras condições**, além de localização consultada, abrangência geográfica (incluindo unidade associada quando aplicável), data/hora da coleta e validade do dado.
+   - **Alternativas farmacêuticas equivalentes (grupos separados):** quando disponíveis, ofertas de **genéricos** e **similares** equivalentes são exibidas em grupos distintos, sempre com identificação explícita de categoria e fabricante (sem tratar fabricantes diferentes como o mesmo produto).
+3. Dentro de cada grupo compatível, quando múltiplas redes retornam ofertas válidas, o sistema pode destacar o **menor preço encontrado entre as redes consultadas** — sempre qualificado como restrito às fontes consultadas, nunca afirmando ser o menor preço existente no mercado.
+4. Quando uma rede não retornar oferta válida para o CEP/município, a tela comunica explicitamente o estado real: **ausência de preço**, **produto não encontrado**, **indisponibilidade confirmada** ou **ausência de cobertura da fonte** (sem fallback silencioso para outra região e sem valores inventados).
 
 ---
 

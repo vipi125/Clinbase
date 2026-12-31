@@ -1,7 +1,7 @@
 # Modelo Inicial de Banco de Dados — CLINBASE
 
 **Versão:** 1.3 (Arquitetura de Referência — Neon PostgreSQL `aws-sa-east-1` + Hyperdrive + Better Auth)  
-**SGBD Confirmado:** PostgreSQL 16+ (Neon — São Paulo `aws-sa-east-1`)  
+**SGBD Confirmado:** PostgreSQL 16+ (Neon — região de infraestrutura `aws-sa-east-1`, independente da localização dos usuários e das consultas de preços)  
 **Conexão Runtime:** Cloudflare Hyperdrive (`caching.disabled = true`) usando role restrita `clinbase_app`  
 **Conexão Migrações:** `DIRECT_DATABASE_URL` (endpoint não-poolado do Neon) usando role `clinbase_migrator`  
 **Extensões PostgreSQL necessárias:** `pgcrypto`, `unaccent`, `pg_trgm` (e `pgvector` prevista para Fase 4)
@@ -84,15 +84,16 @@ Mantido separado das tabelas clínicas, com transações próprias obrigatórias
 ### 4.2 Perfil Profissional e Permissões (`public.profiles`)
 
 #### `profiles`
-Estende `auth.auth_users` com autodeclaração profissional, localização regional e preferência de tema `[Fundador]`.
+Estende `auth.auth_users` com autodeclaração profissional, localização geográfica configurável pelo usuário (independente da região do banco) e preferência de tema `[Fundador]`.
 - `id` (`text`/`uuid`, PK, FK → `auth.auth_users.id`, on delete cascade — com estratégia de anonimização controlada se o usuário tiver histórico editorial sob LGPD)
 - `full_name` (`text`, not null)
 - `role` (`enum`: `reader`, `editor`, `clinical_reviewer`, `admin`, default `reader`) — **protegida por trigger `BEFORE UPDATE` + RLS contra auto-alteração**
 - `professional_category` (`enum`: `student`, `intern`, `resident`, `physician`, nullable) — **autodeclarada; nunca exibida ou tratada como verificação profissional**
 - `specialty_interest` (`text`, nullable)
-- `state_uf` (`char(2)`, nullable — ex.: `SP`, `MG`, `RJ`)
+- `state_uf` (`char(2)`, nullable — sem UF padrão fixa; configurada pelo usuário)
 - `city_name` (`text`, nullable)
 - `ibge_city_code` (`varchar(7)`, nullable)
+- *(Evolução planejada via migração Expand/Contract futura — não criada na Etapa 1.2):* `postal_code` (`char(8)` / `varchar(8)`, CEP normalizado com 8 dígitos, nullable) para completar a configuração padrão por **CEP, município e UF** (alterável a qualquer momento nas configurações da conta; consultas temporárias com outra localização **não** sobrescrevem este registro; geolocalização automática futura será estritamente opt-in mediante autorização do usuário)
 - `theme_preference` (`enum`: `system`, `light`, `dark`, default `system`)
 - `accepted_terms_at` (`timestamptz`, nullable)
 - `anonymized_at` (`timestamptz`, nullable — suporte à eliminação/anonimização legal LGPD sem quebrar integridade histórica de auditoria)
@@ -222,7 +223,15 @@ Estende `auth.auth_users` com autodeclaração profissional, localização regio
 ### 4.7 Módulos 05 e 06 — SUS e Inteligência Econômica (Exibição Apenas com Dados Reais)
 
 - **`medication_sus_status`:** `id`, `medication_id` (cascade), `presentation_id` (nullable), `access_component` (`cbaf_atencao_basica | cesaf_estrategico | ceaf_especializado | hospitalar_sus | not_incorporated_sus | commercial_only`), `requires_pcdt`, `pcdt_reference_name`, `rename_edition`, `access_criteria`, `local_variation_warning`, `verified_at` (not null).
-- **`medication_price_quotes`:** `id`, `presentation_id` (cascade), `price_type` (`cmed_pmc_ceiling | pharmacy_market_estimate`), `region_uf`, `ibge_city_code`, `icms_aliquota`, `min_price_cents`, `avg_price_cents`, `max_price_cents`, `data_source_name`, `collected_at`, `expires_at`.
+- **`medication_price_quotes`:**
+  - *Estrutura base já criada na migration `0000` (intacta na Etapa 1.2):* `id`, `presentation_id` (cascade), `price_type` (`cmed_pmc_ceiling | pharmacy_market_estimate`), `region_uf`, `ibge_city_code`, `icms_aliquota`, `min_price_cents`, `avg_price_cents`, `max_price_cents`, `data_source_name`, `collected_at`, `expires_at`.
+  - *Evolução conceitual planejada para Fases 2 e 3 (via migração Expand/Contract futura — nenhuma tabela ou migration criada nesta revisão):*
+    - **Catálogo desacoplado de fornecedores comerciais (`price_providers` — planejado):** identificador do fornecedor/rede (ex.: candidatas Sul *Farmácias São João*, *Panvel*, *Farmácias Associadas*; candidatas nacionais *Pague Menos*, *Droga Raia*, ou agregadores autorizados), modalidade de integração efetivamente autorizada (`official_public_api | b2b_homologated_api | authorized_affiliate_feed | authorized_aggregator_api`), matriz de cobertura geográfica (UF/município/faixas de CEP ou estabelecimento associado, sem presumir tabela comercial única em redes associativas), status ativo/inativo e metadados contratuais/jurídicos de autorização.
+    - **Separação rígida entre CMED (regulatório) e ofertas comerciais observadas:** manter o teto regulatório **CMED** (por UF/ICMS e abrangência estadual/nacional) separado das cotações comerciais obtidas por adaptador de rede.
+    - **Normalização farmacológica em dois níveis:** vincular cada oferta à apresentação canônica (`presentation_id`) + metadados normalizados de **princípio ativo, concentração, forma farmacêutica, apresentação, categoria comercial (`reference | generic | similar`) e fabricante** (além de EAN/registro ANVISA quando disponível), separando **comparação direta de produtos comercialmente idênticos** (mesmo fabricante) da **exibição em grupos separados de alternativas farmacêuticas equivalentes** (genéricos e similares, nunca tratando fabricantes diferentes como o mesmo produto).
+    - **Condições comerciais estruturadas:** diferenciar **preço normal** (`regular_price_cents`), **preço promocional** (`promotional_price_cents`), **desconto de fidelidade** (`loyalty_price_cents`), **convênio/PBM** (`insurance_price_cents`) e descrição de regras/condições aplicáveis (`commercial_conditions`).
+    - **Estados explícitos de disponibilidade e cobertura:** registrar `availability_status` distinguindo `available`, `confirmed_unavailable` (indisponibilidade confirmada), `no_price_reported` (ausência de preço), `product_not_found` (produto não encontrado) e `out_of_coverage` (ausência de cobertura da fonte no CEP/município).
+    - **Rastreabilidade temporal e geográfica obrigatória:** origem do preço, identificação do fornecedor (e unidade/estabelecimento associado quando aplicável), localização consultada (`region_uf`, `ibge_city_code`, `postal_code`), `geographic_scope` (`national | state | municipality | postal_area | store_network | store_unit`), data e hora da coleta (`collected_at`) e validade do dado (`expires_at`).
 
 ---
 
