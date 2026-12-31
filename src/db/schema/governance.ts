@@ -1,5 +1,6 @@
 import {
   type AnyPgColumn,
+  date,
   index,
   integer,
   jsonb,
@@ -11,11 +12,38 @@ import {
 } from "drizzle-orm/pg-core";
 import {
   contentSourceEntityTypeEnum,
+  evidenceCategoryEnum,
+  sourceScopeEnum,
   sourceTypeEnum,
+  sourceVerificationStatusEnum,
   userContentEntityTypeEnum,
   versionedEntityTypeEnum,
 } from "./enums";
 import { profiles } from "./profiles";
+
+export interface SourceEvidenceAppraisal {
+  readonly studyType?: string | null;
+  readonly methodologicalDesign?: string | null;
+  readonly population?: string | null;
+  readonly intervention?: string | null;
+  readonly comparator?: string | null;
+  readonly outcomes?: string | null;
+  readonly limitations?: string | null;
+  readonly conflictsOfInterest?: string | null;
+  readonly funding?: string | null;
+  readonly evidenceGrade?: string | null;
+  readonly recommendationStrength?: string | null;
+  readonly appraisalFramework?:
+    | "GRADE"
+    | "AGREE_II"
+    | "RoB_2"
+    | "ROBINS_I"
+    | "AMSTAR_2"
+    | "QUADAS_2"
+    | "OTHER"
+    | null;
+  readonly originalSocietyScale?: string | null;
+}
 
 export interface PublishedSnapshotPayload {
   schemaVersion: number;
@@ -39,14 +67,43 @@ export interface PublishedSnapshotPayload {
 
 export const sources = pgTable("sources", {
   id: uuid("id").defaultRandom().primaryKey(),
+  organizationId: uuid("organization_id"),
   institution: text("institution").notNull(),
   title: text("title").notNull(),
+  authors: text("authors"),
+  doi: text("doi"),
+  pmid: text("pmid"),
+  pmcid: text("pmcid"),
+  nctId: text("nct_id"),
+  issn: text("issn"),
+  isbn: text("isbn"),
+  scope: sourceScopeEnum("scope").notNull().default("international"),
   sourceType: sourceTypeEnum("source_type").notNull(),
+  evidenceCategory: evidenceCategoryEnum("evidence_category"),
+  journalOrPublisher: text("journal_or_publisher"),
+  volume: text("volume"),
+  issue: text("issue"),
+  pages: text("pages"),
   publicationYear: integer("publication_year").notNull(),
+  publishedDate: date("published_date"),
+  lastUpdatedDate: date("last_updated_date"),
   versionLabel: text("version_label"),
   url: text("url"),
   licenseOrCopyrightNote: text("license_or_copyright_note"),
   accessedAt: timestamp("accessed_at", { withTimezone: true }).notNull(),
+  verificationStatus: sourceVerificationStatusEnum("verification_status")
+    .notNull()
+    .default("pending_verification"),
+  lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }),
+  lastVerifiedBy: text("last_verified_by").references(() => profiles.id, {
+    onDelete: "restrict",
+  }),
+  supersededBySourceId: uuid("superseded_by_source_id").references(
+    (): AnyPgColumn => sources.id,
+    { onDelete: "set null" },
+  ),
+  retractionNote: text("retraction_note"),
+  evidenceAppraisal: jsonb("evidence_appraisal").$type<SourceEvidenceAppraisal>(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

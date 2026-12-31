@@ -11,8 +11,8 @@ export interface SpecialtySeedRow {
 }
 
 /**
- * Gera exclusivamente a taxonomia estrutural das 18 especialidades oficiais
- * (incluindo Urologia entre as 4 piloto). Nao insere nenhuma doenca, medicamento,
+ * Gera exclusivamente a taxonomia estrutural das 20 especialidades oficiais
+ * (incluindo Oncologia e Anestesiologia). Nao insere nenhuma doenca, medicamento,
  * protocolo ou conteudo clinico ficticio.
  */
 export function buildStructuralSpecialtySeedRows(): SpecialtySeedRow[] {

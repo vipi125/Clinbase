@@ -105,8 +105,8 @@ export const SEARCH_CATEGORIES: SearchCategoryMeta[] = [
 
 /**
  * Estrutura taxonômica inicial (sem conteúdo clínico inventado).
- * Todas as 18 especialidades planejadas permanecem suportadas dinamicamente;
- * Cardiologia, Clínica Médica, Emergência e Urologia são marcadas como foco piloto do MVP.
+ * Todas as 29 especialidades cadastradas permanecem suportadas dinamicamente;
+ * Cardiologia, Clínica Médica, Emergência e Urologia são apenas frentes iniciais de validação de conteúdo.
  */
 export const INITIAL_SPECIALTIES: SpecialtyNavNode[] = [
   {
@@ -235,6 +235,72 @@ export const INITIAL_SPECIALTIES: SpecialtyNavNode[] = [
     isPilot: false,
     maturity: "specialty_registered",
   },
+  {
+    slug: "oncologia",
+    name: "Oncologia",
+    isPilot: false,
+    maturity: "specialty_registered",
+  },
+  {
+    slug: "anestesiologia",
+    name: "Anestesiologia",
+    isPilot: false,
+    maturity: "specialty_registered",
+  },
+  {
+    slug: "neurocirurgia",
+    name: "Neurocirurgia",
+    isPilot: false,
+    maturity: "specialty_registered",
+  },
+  {
+    slug: "psiquiatria",
+    name: "Psiquiatria",
+    isPilot: false,
+    maturity: "specialty_registered",
+  },
+  {
+    slug: "ortopedia",
+    name: "Ortopedia",
+    isPilot: false,
+    maturity: "specialty_registered",
+  },
+  {
+    slug: "otorrinolaringologia",
+    name: "Otorrinolaringologia",
+    isPilot: false,
+    maturity: "specialty_registered",
+  },
+  {
+    slug: "radiologia",
+    name: "Radiologia e Diagnóstico por Imagem",
+    isPilot: false,
+    maturity: "specialty_registered",
+  },
+  {
+    slug: "patologia",
+    name: "Patologia",
+    isPilot: false,
+    maturity: "specialty_registered",
+  },
+  {
+    slug: "medicina-de-familia-e-comunidade",
+    name: "Medicina de Família e Comunidade",
+    isPilot: false,
+    maturity: "specialty_registered",
+  },
+  {
+    slug: "geriatria",
+    name: "Geriatria",
+    isPilot: false,
+    maturity: "specialty_registered",
+  },
+  {
+    slug: "medicina-preventiva",
+    name: "Medicina Preventiva",
+    isPilot: false,
+    maturity: "specialty_registered",
+  },
 ];
 
 export const PLATFORM_MODULES: PlatformModuleMeta[] = [
@@ -288,8 +354,9 @@ export const PLATFORM_MODULES: PlatformModuleMeta[] = [
     code: "07",
     title: "Fontes e Versionamento",
     summary:
-      "Rastreabilidade obrigatória, histórico imutável de versões e publicação exclusivamente após revisão médica.",
-    phaseLabel: "Em implantação",
+      "Rastreabilidade obrigatória, citação ABNT/Vancouver, aplicabilidade brasileira, catálogo de sociedades e histórico imutável de versões.",
+    phaseLabel: "Ativo",
+    href: "/evidencias",
   },
   {
     code: "08",

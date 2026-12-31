@@ -109,6 +109,29 @@ export const diseases = pgTable(
     lastReviewedBy: text("last_reviewed_by").references(() => profiles.id, {
       onDelete: "restrict",
     }),
+    lastEditedBy: text("last_edited_by").references(() => profiles.id, {
+      onDelete: "restrict",
+    }),
+    submittedForReviewBy: text("submitted_for_review_by").references(
+      () => profiles.id,
+      {
+        onDelete: "restrict",
+      },
+    ),
+    submittedForReviewAt: timestamp("submitted_for_review_at", {
+      withTimezone: true,
+    }),
+    reviewDecision: text("review_decision"),
+    reviewNotes: text("review_notes"),
+    approvedBy: text("approved_by").references(() => profiles.id, {
+      onDelete: "restrict",
+    }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    pendingRestoredFromVersionId: uuid(
+      "pending_restored_from_version_id",
+    ).references(() => contentVersions.id, {
+      onDelete: "restrict",
+    }),
     isDemoPlaceholder: boolean("is_demo_placeholder").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -506,6 +529,29 @@ export const prescriptionTemplates = pgTable(
       .default(false),
     lastReviewedAt: timestamp("last_reviewed_at", { withTimezone: true }),
     lastReviewedBy: text("last_reviewed_by").references(() => profiles.id, {
+      onDelete: "restrict",
+    }),
+    lastEditedBy: text("last_edited_by").references(() => profiles.id, {
+      onDelete: "restrict",
+    }),
+    submittedForReviewBy: text("submitted_for_review_by").references(
+      () => profiles.id,
+      {
+        onDelete: "restrict",
+      },
+    ),
+    submittedForReviewAt: timestamp("submitted_for_review_at", {
+      withTimezone: true,
+    }),
+    reviewDecision: text("review_decision"),
+    reviewNotes: text("review_notes"),
+    approvedBy: text("approved_by").references(() => profiles.id, {
+      onDelete: "restrict",
+    }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    pendingRestoredFromVersionId: uuid(
+      "pending_restored_from_version_id",
+    ).references(() => contentVersions.id, {
       onDelete: "restrict",
     }),
     isDemoPlaceholder: boolean("is_demo_placeholder").notNull().default(false),

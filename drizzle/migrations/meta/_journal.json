@@ -29,6 +29,27 @@
       "when": 1798729830910,
       "tag": "0003_auth_user_atomic_profile_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798747800000,
+      "tag": "0004_expand_user_profile_and_interests",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798751400000,
+      "tag": "0005_editorial_workflow_support",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798755000000,
+      "tag": "0006_scientific_intelligence_and_sus",
+      "breakpoints": true
     }
   ]
 }

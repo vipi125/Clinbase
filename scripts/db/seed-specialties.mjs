@@ -31,6 +31,17 @@ export const STRUCTURAL_SPECIALTIES = [
   { slug: "endocrinologia", name: "Endocrinologia", isPilot: false, sortOrder: 16 },
   { slug: "dermatologia", name: "Dermatologia", isPilot: false, sortOrder: 17 },
   { slug: "hematologia", name: "Hematologia", isPilot: false, sortOrder: 18 },
+  { slug: "oncologia", name: "Oncologia", isPilot: false, sortOrder: 19 },
+  { slug: "anestesiologia", name: "Anestesiologia", isPilot: false, sortOrder: 20 },
+  { slug: "neurocirurgia", name: "Neurocirurgia", isPilot: false, sortOrder: 21 },
+  { slug: "psiquiatria", name: "Psiquiatria", isPilot: false, sortOrder: 22 },
+  { slug: "ortopedia", name: "Ortopedia", isPilot: false, sortOrder: 23 },
+  { slug: "otorrinolaringologia", name: "Otorrinolaringologia", isPilot: false, sortOrder: 24 },
+  { slug: "radiologia", name: "Radiologia e Diagnóstico por Imagem", isPilot: false, sortOrder: 25 },
+  { slug: "patologia", name: "Patologia", isPilot: false, sortOrder: 26 },
+  { slug: "medicina-de-familia-e-comunidade", name: "Medicina de Família e Comunidade", isPilot: false, sortOrder: 27 },
+  { slug: "geriatria", name: "Geriatria", isPilot: false, sortOrder: 28 },
+  { slug: "medicina-preventiva", name: "Medicina Preventiva", isPilot: false, sortOrder: 29 },
 ];
 
 async function runSeed() {

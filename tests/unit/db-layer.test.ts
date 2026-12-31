@@ -166,15 +166,23 @@ describe("CLINBASE — Bloco 1.2.2 Hardened (Camada de Banco Neon + Drizzle + RL
     }
   });
 
-  it("mantem paridade 1:1 do seed estrutural (18 especialidades, 4 piloto com Urologia) entre TS e script CLI", async () => {
+  it("mantem paridade 1:1 do seed estrutural (29 especialidades, incluindo Oncologia, Anestesiologia e demais areas medicas) entre TS e script CLI", async () => {
     const tsRows = buildStructuralSpecialtySeedRows();
-    expect(tsRows).toHaveLength(18);
+    expect(tsRows).toHaveLength(29);
     expect(tsRows.filter((r) => r.isPilot).map((r) => r.slug)).toEqual([
       "cardiologia",
       "clinica-medica",
       "emergencia",
       "urologia",
     ]);
+    expect(tsRows.find((r) => r.slug === "oncologia")).toMatchObject({
+      name: "Oncologia",
+      isPilot: false,
+    });
+    expect(tsRows.find((r) => r.slug === "anestesiologia")).toMatchObject({
+      name: "Anestesiologia",
+      isPilot: false,
+    });
 
     const seedScriptUrl = pathToFileURL(
       path.resolve(process.cwd(), "scripts/db/seed-specialties.mjs"),
@@ -525,6 +533,9 @@ describe("CLINBASE — Bloco 1.2.2 Hardened (Camada de Banco Neon + Drizzle + RL
       "0001_roles_triggers_rls_and_indexes",
       "0002_align_auth_accounts_better_auth",
       "0003_auth_user_atomic_profile_trigger",
+      "0004_expand_user_profile_and_interests",
+      "0005_editorial_workflow_support",
+      "0006_scientific_intelligence_and_sus",
     ]);
 
     const sql0 = fs.readFileSync(
@@ -543,7 +554,40 @@ describe("CLINBASE — Bloco 1.2.2 Hardened (Camada de Banco Neon + Drizzle + RL
       path.join(migrationsDir, "0003_auth_user_atomic_profile_trigger.sql"),
       "utf8",
     );
-    const combinedSql = `${sql0}\n${sql1}\n${sql2}\n${sql3}`;
+    const sql4 = fs.readFileSync(
+      path.join(migrationsDir, "0004_expand_user_profile_and_interests.sql"),
+      "utf8",
+    );
+    const sql5 = fs.readFileSync(
+      path.join(migrationsDir, "0005_editorial_workflow_support.sql"),
+      "utf8",
+    );
+    const sql6 = fs.readFileSync(
+      path.join(migrationsDir, "0006_scientific_intelligence_and_sus.sql"),
+      "utf8",
+    );
+    expect(sql4).toContain("ALTER TABLE public.profile_specialty_interests ENABLE ROW LEVEL SECURITY;");
+    expect(sql4).toContain("ALTER TABLE public.profile_specialty_interests FORCE ROW LEVEL SECURITY;");
+    expect(sql4).toContain("REVOKE ALL ON TABLE public.profile_specialty_interests FROM PUBLIC, clinbase_auth;");
+    expect(sql5).toContain("CREATE TRIGGER trg_diseases_protect_review_fields");
+    expect(sql5).toContain("REVOKE ALL ON FUNCTION public.protect_disease_review_fields()");
+    for (const sciTable of [
+      "source_organizations",
+      "source_organization_specialties",
+      "clinical_claims",
+      "claim_source_links",
+      "brazilian_applicability_assessments",
+      "rename_entries",
+      "guideline_algorithms",
+      "source_verification_logs",
+      "scientific_monitoring_events",
+    ]) {
+      expect(sql6).toContain(`ALTER TABLE public.${sciTable} ENABLE ROW LEVEL SECURITY;`);
+      expect(sql6).toContain(`ALTER TABLE public.${sciTable} FORCE ROW LEVEL SECURITY;`);
+    }
+    expect(sql6).toContain("REVOKE UPDATE, DELETE ON TABLE public.source_verification_logs FROM clinbase_app;");
+    expect(sql6).toContain("CREATE TRIGGER trg_source_verification_logs_immutable");
+    const combinedSql = `${sql0}\n${sql1}\n${sql2}\n${sql3}\n${sql4}\n${sql5}\n${sql6}`;
     const sqlWithoutComments = combinedSql.replace(/--.*$/gm, "");
 
     // 0002: alinhamento de auth_accounts com campos Better Auth

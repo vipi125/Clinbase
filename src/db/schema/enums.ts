@@ -12,6 +12,9 @@ export const professionalCategoryEnum = pgEnum("professional_category", [
   "intern",
   "resident",
   "physician",
+  "specialist_physician",
+  "other_health_professional",
+  "other",
 ]);
 
 export const themePreferenceEnum = pgEnum("theme_preference", [
@@ -194,4 +197,96 @@ export const searchEntityTypeEnum = pgEnum("search_entity_type", [
   "prescription",
   "protocol",
   "medical_document",
+]);
+
+export const sourceOrganizationKindEnum = pgEnum("source_organization_kind", [
+  "medical_society",
+  "journal",
+  "government_agency",
+  "regulatory_agency",
+  "database_index",
+  "research_institute",
+  "sus_network",
+]);
+
+export const sourceScopeEnum = pgEnum("source_scope", [
+  "national_br",
+  "international",
+  "global",
+]);
+
+export const evidenceCategoryEnum = pgEnum("evidence_category", [
+  "evidence_based_guideline",
+  "official_clinical_protocol",
+  "society_consensus",
+  "systematic_review",
+  "meta_analysis",
+  "randomized_controlled_trial",
+  "observational_study",
+  "diagnostic_study",
+  "prognostic_study",
+  "narrative_review",
+  "editorial_commentary",
+  "scientific_letter",
+  "preprint",
+  "regulatory_document",
+  "institutional_technical_document",
+]);
+
+export const sourceVerificationStatusEnum = pgEnum(
+  "source_verification_status",
+  [
+    "verified",
+    "pending_verification",
+    "verification_failed",
+    "incomplete_metadata",
+    "corrected",
+    "retracted",
+    "superseded",
+    "in_review",
+  ],
+);
+
+export const brazilianAlignmentStatusEnum = pgEnum(
+  "brazilian_alignment_status",
+  [
+    "aligned",
+    "divergent",
+    "no_national_equivalent",
+    "under_national_evaluation",
+    "outdated_national_document",
+    "regulatory_pending_verification",
+    "sus_incorporation_unidentified",
+    "not_incorporated_sus",
+  ],
+);
+
+export const algorithmOriginTypeEnum = pgEnum("algorithm_origin_type", [
+  "authorized_original",
+  "external_link",
+  "clinbase_editorial_adaptation",
+  "didactic_flowchart",
+]);
+
+export const monitoringImpactLevelEnum = pgEnum("monitoring_impact_level", [
+  "informative",
+  "low",
+  "moderate",
+  "high",
+  "critical",
+]);
+
+export const monitoringEventStatusEnum = pgEnum("monitoring_event_status", [
+  "detected",
+  "verified",
+  "impact_assessed",
+  "alert_opened",
+  "resolved",
+  "dismissed",
+]);
+
+export const locationPrecisionEnum = pgEnum("location_precision", [
+  "exact",
+  "partial",
+  "unverified",
 ]);

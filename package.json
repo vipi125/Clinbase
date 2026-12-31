@@ -5,6 +5,7 @@
   "description": "CLINBASE — Plataforma brasileira de conhecimento clínico e terapêutico.",
   "scripts": {
     "dev": "next dev",
+    "dev:check": "node scripts/dev/doctor.mjs",
     "build": "next build",
     "start": "next start",
     "build:cf": "opennextjs-cloudflare build",
@@ -19,9 +20,12 @@
     "db:migrate:dev": "node scripts/db/migrate.mjs dev",
     "db:migrate:staging": "node scripts/db/migrate.mjs staging",
     "db:seed:specialties:dev": "node scripts/db/seed-specialties.mjs dev",
+    "db:seed:catalog:dev": "node scripts/db/seed-scientific-catalog.mjs dev",
+    "db:verify:catalog:dev": "node scripts/db/verify-catalog-urls.mjs dev",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:all": "npm run typecheck && npm run lint && npm run test",
     "test:watch": "vitest"
   },
   "dependencies": {
