@@ -41,6 +41,9 @@
 - **Nível de isolamento obrigatório:** transações que alterem, anonimizem ou excluam administradores em `public.profiles` (incluindo exclusões em cascata via `auth.auth_users`) devem utilizar **`READ COMMITTED`** (padrão do PostgreSQL e de `withActorTransaction`/`withAuthTransaction`) — não utilizar `REPEATABLE READ`, sob risco de reutilização de snapshot anterior ao commit concorrente.
 - **Ordem de aquisição de locks:** não executar `SELECT ... FOR UPDATE` em `public.profiles` antes de adquirir o mecanismo de serialização do A1 (`trg_profiles_lock_admin_guard` / `pg_advisory_xact_lock`), evitando inversão de ordem de locks e deadlocks.
 
+### Restrição Operacional do Cadastro Atômico (`auth.auth_users` — Migração 0003)
+- **Proibição de cadastro direto via `clinbase_migrator`:** inserções diretas em `auth.auth_users` pela role `clinbase_migrator` não constituem um fluxo operacional suportado, pois o trigger atômico `trg_auth_users_create_initial_profile` (`SECURITY INVOKER`) insere em `public.profiles` sob `FORCE ROW LEVEL SECURITY`, dependendo da política RLS aplicável exclusivamente a `clinbase_auth` (`profiles_auth_insert_reader_only`). Todo cadastro de usuário deve ocorrer pelo fluxo Better Auth executando sob `clinbase_auth`.
+
 ---
 
 ## 3. Análise de Riscos Regulatórios, Jurídicos e Clínicos

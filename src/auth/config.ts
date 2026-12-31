@@ -1,0 +1,397 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { nextCookies } from "better-auth/next-js";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Client } from "pg";
+import {
+  resolveAuthConnectionString,
+  type ClinbaseDb,
+  type HyperdriveBindingLike,
+  type PgClientFactory,
+  type PgClientLike,
+} from "@/db/runtime";
+import * as schema from "@/db/schema";
+import {
+  authAccounts,
+  authSessions,
+  authUsers,
+  authVerifications,
+} from "@/db/schema/auth";
+import {
+  createDefaultAuthEmailTransport,
+  type AuthEmailTransport,
+} from "./email-transport";
+
+const MIN_AUTH_SECRET_LENGTH = 32;
+const LOCAL_DEV_FALLBACK_SECRET =
+  "clinbase-local-dev-only-secret-change-in-production-32bytes";
+
+export const AUTH_COOKIE_PREFIX = "clinbase";
+export const AUTH_SESSION_COOKIE_BASE_NAME = `${AUTH_COOKIE_PREFIX}.session_token`;
+export const AUTH_SECURE_SESSION_COOKIE_NAME = `__Secure-${AUTH_SESSION_COOKIE_BASE_NAME}`;
+
+/**
+ * Retorna os nomes efetivos do cookie de sessao do Better Auth conforme `cookiePrefix`
+ * e `useSecureCookies` (espelhando `createCookieGetter` em `better-auth/cookies`).
+ * - Em producao (`useSecureCookies: true`): exige exclusivamente `__Secure-clinbase.session_token`.
+ * - Fora de producao (`useSecureCookies: false`): aceita `clinbase.session_token`
+ *   (e `__Secure-clinbase.session_token` caso executado atras de proxy HTTPS local).
+ */
+export function getExpectedSessionCookieNames(
+  isProduction?: boolean,
+): readonly string[] {
+  if (isProductionRuntime(isProduction)) {
+    return [AUTH_SECURE_SESSION_COOKIE_NAME];
+  }
+  return [AUTH_SESSION_COOKIE_BASE_NAME, AUTH_SECURE_SESSION_COOKIE_NAME];
+}
+
+export interface ClinbaseAuthRuntimeEnv {
+  readonly HYPERDRIVE_AUTH?: HyperdriveBindingLike;
+  readonly BETTER_AUTH_SECRET?: string;
+  readonly BETTER_AUTH_URL?: string;
+  readonly NEXT_PUBLIC_APP_URL?: string;
+}
+
+export interface CreateClinbaseAuthOptions {
+  readonly secret?: string;
+  readonly baseURL?: string;
+  readonly isProduction?: boolean;
+  readonly emailTransport?: AuthEmailTransport;
+  readonly enableNextCookiesPlugin?: boolean;
+}
+
+export interface RunWithAuthInstanceOptions extends CreateClinbaseAuthOptions {
+  readonly env?: ClinbaseAuthRuntimeEnv;
+  readonly localFallbackUrl?: string;
+  readonly clientFactory?: PgClientFactory;
+}
+
+export class AuthDatabaseUnavailableError extends Error {
+  constructor(
+    message = "Auth database binding (HYPERDRIVE_AUTH) or non-production LOCAL_AUTH_DATABASE_URL is not configured.",
+  ) {
+    super(message);
+    this.name = "AuthDatabaseUnavailableError";
+  }
+}
+
+export class AuthConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AuthConfigurationError";
+  }
+}
+
+const defaultAuthClientFactory: PgClientFactory = (connectionString) =>
+  new Client({ connectionString }) as unknown as PgClientLike;
+
+function isProductionRuntime(explicit?: boolean): boolean {
+  if (typeof explicit === "boolean") {
+    return explicit;
+  }
+  return typeof process !== "undefined" && process.env.NODE_ENV === "production";
+}
+
+async function safeEndClient(client: PgClientLike): Promise<void> {
+  try {
+    await client.end();
+  } catch {
+    // Nao mascarar o erro principal da requisicao ou de connect().
+  }
+}
+
+/**
+ * Le bindings Cloudflare do contexto atual de execucao OpenNext (por requisicao).
+ * Retorna objeto vazio fora do runtime OpenNext/Cloudflare (ex.: Vitest / Node local).
+ */
+export async function tryResolveCloudflareAuthEnv(): Promise<ClinbaseAuthRuntimeEnv> {
+  try {
+    const context = await getCloudflareContext({ async: true });
+    const rawEnv = context?.env as
+      | (Record<string, unknown> & ClinbaseAuthRuntimeEnv)
+      | undefined;
+
+    if (!rawEnv) {
+      return {};
+    }
+
+    return {
+      HYPERDRIVE_AUTH: rawEnv.HYPERDRIVE_AUTH,
+      BETTER_AUTH_SECRET:
+        typeof rawEnv.BETTER_AUTH_SECRET === "string"
+          ? rawEnv.BETTER_AUTH_SECRET
+          : undefined,
+      BETTER_AUTH_URL:
+        typeof rawEnv.BETTER_AUTH_URL === "string"
+          ? rawEnv.BETTER_AUTH_URL
+          : undefined,
+      NEXT_PUBLIC_APP_URL:
+        typeof rawEnv.NEXT_PUBLIC_APP_URL === "string"
+          ? rawEnv.NEXT_PUBLIC_APP_URL
+          : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export function resolveAuthSecret(options?: {
+  readonly secret?: string;
+  readonly env?: ClinbaseAuthRuntimeEnv;
+  readonly isProduction?: boolean;
+}): string {
+  const isProd = isProductionRuntime(options?.isProduction);
+  const candidate =
+    options?.secret?.trim() ||
+    options?.env?.BETTER_AUTH_SECRET?.trim() ||
+    (typeof process !== "undefined"
+      ? process.env.BETTER_AUTH_SECRET?.trim()
+      : undefined);
+
+  if (candidate) {
+    if (candidate.length < MIN_AUTH_SECRET_LENGTH) {
+      throw new AuthConfigurationError(
+        `BETTER_AUTH_SECRET must be at least ${MIN_AUTH_SECRET_LENGTH} characters long.`,
+      );
+    }
+    return candidate;
+  }
+
+  if (isProd) {
+    throw new AuthConfigurationError(
+      "Missing BETTER_AUTH_SECRET in production runtime. Configure it as a Cloudflare Worker secret.",
+    );
+  }
+
+  return LOCAL_DEV_FALLBACK_SECRET;
+}
+
+export function resolveAuthBaseUrl(options?: {
+  readonly baseURL?: string;
+  readonly env?: ClinbaseAuthRuntimeEnv;
+  readonly isProduction?: boolean;
+}): string {
+  const isProd = isProductionRuntime(options?.isProduction);
+  const candidate =
+    options?.baseURL?.trim() ||
+    options?.env?.BETTER_AUTH_URL?.trim() ||
+    (typeof process !== "undefined"
+      ? process.env.BETTER_AUTH_URL?.trim()
+      : undefined) ||
+    options?.env?.NEXT_PUBLIC_APP_URL?.trim() ||
+    (typeof process !== "undefined"
+      ? process.env.NEXT_PUBLIC_APP_URL?.trim()
+      : undefined);
+
+  if (candidate) {
+    return candidate.replace(/\/+$/, "");
+  }
+
+  if (isProd) {
+    throw new AuthConfigurationError(
+      "Missing BETTER_AUTH_URL in production runtime.",
+    );
+  }
+
+  return "http://localhost:3000";
+}
+
+/**
+ * Cria uma instancia per-request do Better Auth ligada ao Drizzle (role clinbase_auth).
+ *
+ * Decisoes arquiteturais obrigatorias (Bloco 1.2.3A):
+ * - `drizzleAdapter(..., { provider: "pg", transaction: true, schemaName: "auth" })`:
+ *   garante execucao transacional multi-tabela via `db.transaction`.
+ * - Criacao atomica de `public.profiles` garantida pelo trigger PostgreSQL
+ *   `trg_auth_users_create_initial_profile` (migracao 0003, SECURITY INVOKER, role='reader'),
+ *   SEM usar `databaseHooks.user.create.after`.
+ * - Algoritmo de senha: usa o scrypt padrao do Better Auth (`@better-auth/utils/password`).
+ * - IP real do cliente: leitura de `cf-connecting-ip` (Cloudflare Workers).
+ */
+export function createClinbaseAuth(
+  db: ClinbaseDb,
+  options: CreateClinbaseAuthOptions = {},
+) {
+  const isProd = isProductionRuntime(options.isProduction);
+  const secret = resolveAuthSecret({
+    secret: options.secret,
+    isProduction: isProd,
+  });
+  const baseURL = resolveAuthBaseUrl({
+    baseURL: options.baseURL,
+    isProduction: isProd,
+  });
+  const emailTransport =
+    options.emailTransport ??
+    createDefaultAuthEmailTransport({ isProduction: isProd });
+
+  const enableNextCookies = options.enableNextCookiesPlugin ?? true;
+
+  return betterAuth({
+    appName: "CLINBASE",
+    baseURL,
+    basePath: "/api/auth",
+    secret,
+    database: drizzleAdapter(db, {
+      provider: "pg",
+      transaction: true,
+      schemaName: "auth",
+      schema: {
+        user: authUsers,
+        session: authSessions,
+        account: authAccounts,
+        verification: authVerifications,
+      },
+    }),
+    account: {
+      fields: {
+        password: "passwordHash",
+      },
+    },
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 8,
+      maxPasswordLength: 128,
+      autoSignIn: true,
+      revokeSessionsOnPasswordReset: true,
+      async sendResetPassword({ user, url, token }) {
+        await emailTransport.sendPasswordResetEmail({
+          to: user.email,
+          userName: user.name,
+          resetUrl: url,
+          token,
+        });
+      },
+    },
+    session: {
+      expiresIn: 60 * 60 * 24 * 7, // 7 dias
+      updateAge: 60 * 60 * 24, // renova apos 24h de atividade
+    },
+    advanced: {
+      cookiePrefix: AUTH_COOKIE_PREFIX,
+      useSecureCookies: isProd,
+      ipAddress: {
+        ipAddressHeaders: ["cf-connecting-ip"],
+      },
+    },
+    plugins: enableNextCookies ? [nextCookies()] : [],
+  });
+}
+
+export type ClinbaseAuth = ReturnType<typeof createClinbaseAuth>;
+
+/**
+ * Resolve a configuracao de conexao do dominio auth (HYPERDRIVE_AUTH ou LOCAL_AUTH_DATABASE_URL).
+ * Nunca le DIRECT_DATABASE_URL. Retorna null quando nao configurado (ex.: preview local sem Neon).
+ */
+export function tryResolveAuthConnectionString(options: {
+  readonly env?: ClinbaseAuthRuntimeEnv;
+  readonly localFallbackUrl?: string;
+}): string | null {
+  try {
+    return resolveAuthConnectionString({
+      env: options.env
+        ? { HYPERDRIVE_AUTH: options.env.HYPERDRIVE_AUTH }
+        : undefined,
+      localFallbackUrl: options.localFallbackUrl,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Executa uma operacao Better Auth com ciclo de vida estritamente per-request:
+ * 1. Resolve bindings do Cloudflare Context (ou opcoes explicitas de teste).
+ * 2. Abre um `pg.Client` efemero conectado a `HYPERDRIVE_AUTH` (role `clinbase_auth`).
+ * 3. Instancia Drizzle + Better Auth (`transaction: true`), sem singleton global preso a TCP.
+ * 4. Fecha o `pg.Client` em `finally`, mesmo em falhas de connect() ou da operacao.
+ */
+export async function runWithAuthInstance<T>(
+  callback: (auth: ClinbaseAuth) => Promise<T>,
+  options: RunWithAuthInstanceOptions = {},
+): Promise<T> {
+  const runtimeEnv =
+    options.env ?? (await tryResolveCloudflareAuthEnv());
+
+  let connectionString: string;
+  try {
+    connectionString = resolveAuthConnectionString({
+      env: { HYPERDRIVE_AUTH: runtimeEnv.HYPERDRIVE_AUTH },
+      localFallbackUrl: options.localFallbackUrl,
+    });
+  } catch {
+    throw new AuthDatabaseUnavailableError();
+  }
+
+  const createClient = options.clientFactory ?? defaultAuthClientFactory;
+  const client = createClient(connectionString);
+
+  try {
+    await client.connect();
+    const db = drizzle(client as unknown as Client, { schema });
+    const isProd = isProductionRuntime(options.isProduction);
+
+    const auth = createClinbaseAuth(db, {
+      secret: resolveAuthSecret({
+        secret: options.secret,
+        env: runtimeEnv,
+        isProduction: isProd,
+      }),
+      baseURL: resolveAuthBaseUrl({
+        baseURL: options.baseURL,
+        env: runtimeEnv,
+        isProduction: isProd,
+      }),
+      isProduction: isProd,
+      emailTransport: options.emailTransport,
+      enableNextCookiesPlugin: options.enableNextCookiesPlugin,
+    });
+
+    return await callback(auth);
+  } finally {
+    await safeEndClient(client);
+  }
+}
+
+/**
+ * Instancia Better Auth exclusivamente para endpoints de diagnostico stateless (ex.: GET /api/auth/ok)
+ * quando o banco ainda nao esta conectado em preview local. Qualquer tentativa de query ao banco
+ * falha imediatamente com AuthDatabaseUnavailableError (fail-closed; jamais simula autenticacao).
+ */
+export function createFailClosedStatelessAuth(
+  options: Omit<RunWithAuthInstanceOptions, "localFallbackUrl" | "clientFactory"> = {},
+): ClinbaseAuth {
+  const failClosedClient: PgClientLike = {
+    async connect() {
+      throw new AuthDatabaseUnavailableError();
+    },
+    async query() {
+      throw new AuthDatabaseUnavailableError();
+    },
+    async end() {
+      return;
+    },
+  };
+
+  const db = drizzle(failClosedClient as unknown as Client, { schema });
+  const isProd = isProductionRuntime(options.isProduction);
+
+  return createClinbaseAuth(db, {
+    secret: resolveAuthSecret({
+      secret: options.secret,
+      env: options.env,
+      isProduction: isProd,
+    }),
+    baseURL: resolveAuthBaseUrl({
+      baseURL: options.baseURL,
+      env: options.env,
+      isProduction: isProd,
+    }),
+    isProduction: isProd,
+    emailTransport: options.emailTransport,
+    enableNextCookiesPlugin: options.enableNextCookiesPlugin,
+  });
+}

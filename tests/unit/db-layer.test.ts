@@ -523,6 +523,8 @@ describe("CLINBASE — Bloco 1.2.2 Hardened (Camada de Banco Neon + Drizzle + RL
     expect(journal.entries.map((e) => e.tag)).toEqual([
       "0000_initial_schema",
       "0001_roles_triggers_rls_and_indexes",
+      "0002_align_auth_accounts_better_auth",
+      "0003_auth_user_atomic_profile_trigger",
     ]);
 
     const sql0 = fs.readFileSync(
@@ -533,8 +535,36 @@ describe("CLINBASE — Bloco 1.2.2 Hardened (Camada de Banco Neon + Drizzle + RL
       path.join(migrationsDir, "0001_roles_triggers_rls_and_indexes.sql"),
       "utf8",
     );
-    const combinedSql = `${sql0}\n${sql1}`;
+    const sql2 = fs.readFileSync(
+      path.join(migrationsDir, "0002_align_auth_accounts_better_auth.sql"),
+      "utf8",
+    );
+    const sql3 = fs.readFileSync(
+      path.join(migrationsDir, "0003_auth_user_atomic_profile_trigger.sql"),
+      "utf8",
+    );
+    const combinedSql = `${sql0}\n${sql1}\n${sql2}\n${sql3}`;
     const sqlWithoutComments = combinedSql.replace(/--.*$/gm, "");
+
+    // 0002: alinhamento de auth_accounts com campos Better Auth
+    for (const col of [
+      '"id_token"',
+      '"access_token_expires_at"',
+      '"refresh_token_expires_at"',
+      '"scope"',
+    ]) {
+      expect(sql2).toContain(col);
+    }
+
+    // 0003: trigger atomico AFTER INSERT ON auth.auth_users sem SECURITY DEFINER
+    expect(sql3).toContain("CREATE OR REPLACE FUNCTION public.create_initial_profile_for_auth_user()");
+    expect(sql3).toContain("SET search_path = pg_catalog, public");
+    expect(sql3).toContain("pg_catalog.set_config('app.auth_subject_id', NEW.id, true)");
+    expect(sql3).toContain("VALUES (NEW.id, resolved_full_name, 'reader')");
+    expect(sql3).toContain("CREATE TRIGGER trg_auth_users_create_initial_profile");
+    expect(sql3).toContain("AFTER INSERT ON auth.auth_users");
+    expect(sql3).toContain("REVOKE ALL ON FUNCTION public.create_initial_profile_for_auth_user()");
+    expect(sql3).toContain("FROM PUBLIC, clinbase_auth, clinbase_app");
 
     // Zero SECURITY DEFINER, zero senhas hardcoded, zero referencias legadas, zero RAISE NOTICE silencioso
     expect(sqlWithoutComments).not.toMatch(/SECURITY\s+DEFINER/i);

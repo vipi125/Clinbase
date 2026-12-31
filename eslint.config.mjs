@@ -29,13 +29,23 @@ const eslintConfig = [
               message:
                 "createServerVerifiedActorContext e restrito ao modulo de autenticacao (src/auth/** — getActorContext). Nao importar em rotas ou servicos comuns.",
             },
+            {
+              group: [
+                "@/auth/internal/*",
+                "**/auth/internal/*",
+                "./internal/actor-context-core",
+                "../internal/actor-context-core",
+              ],
+              message:
+                "resolveActorContextInternal e restrito a src/auth/actor-context.ts e testes unitarios. Utilize getActorContext() da API publica.",
+            },
           ],
         },
       ],
     },
   },
   {
-    files: ["src/db/actor.ts", "src/auth/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"],
+    files: ["src/db/actor.ts", "src/auth/actor-context.ts", "src/auth/internal/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": "off",
     },
