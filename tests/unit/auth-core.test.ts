@@ -299,6 +299,21 @@ describe("CLINBASE Etapa 1.2.3A — Nucleo Better Auth, ActorContext e Seguranca
         isProduction: true,
       }),
     ).toBe("a-very-strong-32-character-secret-key");
+
+    // Separacao entre next dev (.env.local :3000) e workerd preview (.dev.vars :8787)
+    vi.stubEnv("BETTER_AUTH_URL", "http://localhost:3000");
+    expect(
+      resolveAuthBaseUrl({
+        env: { BETTER_AUTH_URL: "http://localhost:8787" },
+        isProduction: false,
+      }),
+    ).toBe("http://localhost:3000");
+    expect(
+      resolveAuthBaseUrl({
+        env: { BETTER_AUTH_URL: "http://localhost:8787" },
+        isProduction: true,
+      }),
+    ).toBe("http://localhost:8787");
   });
 
   it("ignora cookies de borda/UI (__cf_bm, cf_clearance, tema) e cookie vazio sem abrir conexao com o banco", async () => {

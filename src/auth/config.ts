@@ -205,7 +205,7 @@ export async function tryResolveCloudflareAuthEnv(): Promise<ClinbaseAuthRuntime
   try {
     const context = await getCloudflareContext({ async: true });
     const rawEnv = context?.env as
-      | (Record<string, unknown> & ClinbaseAuthRuntimeEnv)
+      | Partial<ClinbaseAuthRuntimeEnv>
       | undefined;
 
     if (!rawEnv) {
@@ -269,16 +269,30 @@ export function resolveAuthBaseUrl(options?: {
   readonly isProduction?: boolean;
 }): string {
   const isProd = isProductionRuntime(options?.isProduction);
-  const candidate =
-    options?.baseURL?.trim() ||
-    options?.env?.BETTER_AUTH_URL?.trim() ||
-    (typeof process !== "undefined"
+  const processAuthUrl =
+    typeof process !== "undefined"
       ? process.env.BETTER_AUTH_URL?.trim()
-      : undefined) ||
-    options?.env?.NEXT_PUBLIC_APP_URL?.trim() ||
-    (typeof process !== "undefined"
+      : undefined;
+  const processPublicUrl =
+    typeof process !== "undefined"
       ? process.env.NEXT_PUBLIC_APP_URL?.trim()
-      : undefined);
+      : undefined;
+
+  // Em `next dev` (NODE_ENV !== 'production'), `initOpenNextCloudflareForDev()` carrega `.dev.vars`
+  // (porta 8787 do `workerd preview`) em `options.env`, enquanto `.env.local` define a porta 3000
+  // em `process.env`. Priorizar `process.env` fora de producao mantem ambas as portas isoladas;
+  // em `workerd` (preview/staging/producao, NODE_ENV === 'production'), `options.env` tem precedencia.
+  const candidate = isProd
+    ? options?.baseURL?.trim() ||
+      options?.env?.BETTER_AUTH_URL?.trim() ||
+      processAuthUrl ||
+      options?.env?.NEXT_PUBLIC_APP_URL?.trim() ||
+      processPublicUrl
+    : options?.baseURL?.trim() ||
+      processAuthUrl ||
+      options?.env?.BETTER_AUTH_URL?.trim() ||
+      processPublicUrl ||
+      options?.env?.NEXT_PUBLIC_APP_URL?.trim();
 
   if (candidate) {
     return candidate.replace(/\/+$/, "");

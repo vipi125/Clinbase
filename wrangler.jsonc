@@ -26,7 +26,18 @@
   },
   "placement": {
     "region": "aws:sa-east-1"
-  }
-  // Bindings de banco (Hyperdrive com caching.disabled = true) e armazenamento (R2)
-  // serao adicionados exclusivamente nos blocos correspondentes do roadmap (Bloco 1.2.4+ / Fase 2+).
+  },
+  // Bindings Hyperdrive exclusivos de desenvolvimento (clinbase_dev, endpoint direto Neon, caching.disabled = true).
+  // NUNCA colocar localConnectionString com senha aqui; usar .dev.vars (ignorado pelo Git).
+  // Staging e producao terao recursos Hyperdrive e ambientes independentes antes de qualquer deploy.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "36ede7a1f03b4e17b34ce54e2c66267b"
+    },
+    {
+      "binding": "HYPERDRIVE_AUTH",
+      "id": "6fec9ea509a04a7ebbc43860c9113d21"
+    }
+  ]
 }
