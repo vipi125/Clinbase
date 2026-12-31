@@ -67,6 +67,12 @@ describe("CLINBASE — Etapa 1.1 (Identidade, Temas, Urologia e Documentos Médi
 
     fireEvent.click(darkBtn);
     expect(darkBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Botão compacto para viewports mobile (<640px) alterna entre claro e escuro
+    const compactToggle = screen.getByRole("button", {
+      name: /Alternar para tema/i,
+    });
+    expect(compactToggle).toBeInTheDocument();
   });
 
   it("exibe o aviso legal clínico permanente sem dados de pacientes e sem jargão de desenvolvimento", () => {

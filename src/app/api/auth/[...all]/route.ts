@@ -4,6 +4,7 @@ import {
   AuthConfigurationError,
   AuthDatabaseUnavailableError,
   createFailClosedStatelessAuth,
+  isDatabaseConnectivityError,
   runWithAuthInstance,
   tryResolveAuthConnectionString,
   tryResolveCloudflareAuthEnv,
@@ -73,10 +74,13 @@ async function handleAuthRequest(
       },
     );
   } catch (error) {
-    if (error instanceof AuthDatabaseUnavailableError) {
+    if (
+      error instanceof AuthDatabaseUnavailableError ||
+      isDatabaseConnectivityError(error)
+    ) {
       return createServiceUnavailableResponse(
         "AUTH_DATABASE_UNAVAILABLE",
-        "Serviço de autenticação temporariamente indisponível (banco de autenticação não configurado neste ambiente).",
+        "Serviço de autenticação temporariamente indisponível. Tente novamente em instantes.",
       );
     }
 

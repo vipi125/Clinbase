@@ -12,7 +12,9 @@ import {
 } from "@/db/runtime";
 import { profiles } from "@/db/schema/profiles";
 import {
+  AuthDatabaseUnavailableError,
   getExpectedSessionCookieNames,
+  isDatabaseConnectivityError,
   tryResolveCloudflareAuthEnv,
   type ClinbaseAuthRuntimeEnv,
 } from "../config";
@@ -124,27 +126,46 @@ export async function resolveActorContextInternal(
     return ANONYMOUS_ACTOR;
   }
 
-  const profileRow = await withAuthTransaction(
-    async (tx) => {
-      const rows = await tx
-        .select({
-          id: profiles.id,
-          role: profiles.role,
-          anonymizedAt: profiles.anonymizedAt,
-        })
-        .from(profiles)
-        .where(eq(profiles.id, subjectId))
-        .limit(1);
+  let profileRow: {
+    id: string;
+    role: string;
+    anonymizedAt: Date | null;
+  } | null;
 
-      return rows[0] ?? null;
-    },
-    {
-      env: { HYPERDRIVE_AUTH: runtimeEnv.HYPERDRIVE_AUTH },
-      localFallbackUrl: options.localFallbackUrl,
-      clientFactory: options.clientFactory,
-      authSubjectId: subjectId,
-    },
-  );
+  try {
+    profileRow = await withAuthTransaction(
+      async (tx) => {
+        const rows = await tx
+          .select({
+            id: profiles.id,
+            role: profiles.role,
+            anonymizedAt: profiles.anonymizedAt,
+          })
+          .from(profiles)
+          .where(eq(profiles.id, subjectId))
+          .limit(1);
+
+        return rows[0] ?? null;
+      },
+      {
+        env: { HYPERDRIVE_AUTH: runtimeEnv.HYPERDRIVE_AUTH },
+        localFallbackUrl: options.localFallbackUrl,
+        clientFactory: options.clientFactory,
+        authSubjectId: subjectId,
+      },
+    );
+  } catch (error) {
+    if (
+      isDatabaseConnectivityError(error) ||
+      (error instanceof Error &&
+        /Missing Hyperdrive auth binding/i.test(error.message))
+    ) {
+      throw new AuthDatabaseUnavailableError(
+        "Auth database unavailable while loading user profile.",
+      );
+    }
+    throw error;
+  }
 
   if (!profileRow || profileRow.anonymizedAt !== null) {
     return ANONYMOUS_ACTOR;

@@ -65,7 +65,10 @@ function createFakeAuthPgClient(options?: {
   const client: PgClientLike = {
     async connect() {
       if (options?.failOnConnect) {
-        throw new Error("Simulated HYPERDRIVE_AUTH connect failure");
+        throw Object.assign(
+          new Error("Simulated HYPERDRIVE_AUTH connect failure"),
+          { code: "ECONNREFUSED" },
+        );
       }
       connected = true;
     },
@@ -223,20 +226,50 @@ describe("CLINBASE Etapa 1.2.3A — Nucleo Better Auth, ActorContext e Seguranca
     expect(created).toHaveLength(1);
     expect(created[0]?.getState()).toEqual({ connected: true, ended: true });
 
-    // Falha de connect() ainda chama client.end() no finally
+    // Falha de connect() e encapsulada em AuthDatabaseUnavailableError (sem vazar URL/host)
+    // e ainda chama client.end() no finally
     const failing = createFakeAuthPgClient({ failOnConnect: true });
-    await expect(
-      runWithAuthInstance(async () => "unreachable", {
+    let connectErr: unknown;
+    try {
+      await runWithAuthInstance(async () => "unreachable", {
         env: {
           HYPERDRIVE_AUTH: {
-            connectionString: "postgresql://clinbase_auth:x@hyperdrive.local/db",
+            connectionString: "postgresql://clinbase_auth:secret@127.0.0.1:1/db",
           },
         },
         clientFactory: () => failing.client,
         enableNextCookiesPlugin: false,
-      }),
-    ).rejects.toThrow("Simulated HYPERDRIVE_AUTH connect failure");
+      });
+    } catch (err) {
+      connectErr = err;
+    }
+    expect(connectErr).toBeInstanceOf(AuthDatabaseUnavailableError);
+    expect((connectErr as Error).message).not.toContain("secret");
+    expect((connectErr as Error).message).not.toContain("127.0.0.1");
     expect(failing.getState().ended).toBe(true);
+
+    // Erro de conectividade TCP (ECONNREFUSED) durante operacao no callback tambem vira AuthDatabaseUnavailableError
+    const dropClient = createFakeAuthPgClient();
+    await expect(
+      runWithAuthInstance(
+        async () => {
+          const err = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), {
+            code: "ECONNREFUSED",
+          });
+          throw new AggregateError([err], "Connection failed");
+        },
+        {
+          env: {
+            HYPERDRIVE_AUTH: {
+              connectionString: "postgresql://clinbase_auth:x@hyperdrive.local/db",
+            },
+          },
+          clientFactory: () => dropClient.client,
+          enableNextCookiesPlugin: false,
+        },
+      ),
+    ).rejects.toBeInstanceOf(AuthDatabaseUnavailableError);
+    expect(dropClient.getState().ended).toBe(true);
 
     // Sem HYPERDRIVE_AUTH nem LOCAL_AUTH_DATABASE_URL, falha fechado com AuthDatabaseUnavailableError
     await expect(
@@ -464,6 +497,27 @@ describe("CLINBASE Etapa 1.2.3A — Nucleo Better Auth, ActorContext e Seguranca
       }),
     });
     expect(anonymizedActor).toBe(ANONYMOUS_ACTOR);
+
+    // 4. Falha de conexao ao consultar public.profiles -> propaga AuthDatabaseUnavailableError (fail-closed 503)
+    const unreachableProfileClient = createFakeAuthPgClient({
+      failOnConnect: true,
+    });
+    await expect(
+      resolveActorContextInternal(cookieHeaders, {
+        env: {
+          HYPERDRIVE_AUTH: {
+            connectionString: "postgresql://clinbase_auth:x@127.0.0.1:1/db",
+          },
+        },
+        isProduction: false,
+        clientFactory: () => unreachableProfileClient.client,
+        resolveSession: async () => ({
+          user: { id: "usr_conn_fail" },
+          session: { id: "sess_conn_fail" },
+        }),
+      }),
+    ).rejects.toBeInstanceOf(AuthDatabaseUnavailableError);
+    expect(unreachableProfileClient.getState().ended).toBe(true);
   });
 
   it("requireAuthenticatedActor e requireActorRole aplicam 401 e 403 corretamente", async () => {
@@ -658,5 +712,39 @@ describe("CLINBASE Etapa 1.2.3A — Nucleo Better Auth, ActorContext e Seguranca
       new Request("http://localhost:3000/api/auth/ok"),
     );
     expect(statelessOk.status).toBe(200);
+  });
+
+  it("Route Handler /api/auth/[...all] retorna 503 no-store (e nao 500) quando o PostgreSQL recusa conexao TCP", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv(
+      "LOCAL_AUTH_DATABASE_URL",
+      "postgresql://clinbase_auth:secret@127.0.0.1:1/clinbase_dev",
+    );
+
+    const sessionRes = await authGetHandler(
+      new Request("http://localhost:3000/api/auth/get-session"),
+    );
+    expect(sessionRes.status).toBe(503);
+    expect(sessionRes.headers.get("cache-control")).toBe("no-store");
+    const sessionBody = (await sessionRes.json()) as {
+      error: string;
+      message: string;
+    };
+    expect(sessionBody.error).toBe("AUTH_DATABASE_UNAVAILABLE");
+    expect(sessionBody.message).not.toContain("127.0.0.1");
+    expect(sessionBody.message).not.toContain("secret");
+
+    const signInRes = await authPostHandler(
+      new Request("http://localhost:3000/api/auth/sign-in/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: "teste@clinbase.med.br",
+          password: "PasswordSegura!2026",
+        }),
+      }),
+    );
+    expect(signInRes.status).toBe(503);
+    expect(signInRes.headers.get("cache-control")).toBe("no-store");
   });
 });

@@ -77,6 +77,101 @@ export class AuthDatabaseUnavailableError extends Error {
   }
 }
 
+const DB_NETWORK_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ERR_SOCKET_CLOSED",
+  "CONNECTION_ENDED",
+]);
+
+const DB_UNAVAILABLE_SQLSTATES = new Set([
+  "57P01", // admin_shutdown
+  "57P02", // crash_shutdown
+  "57P03", // cannot_connect_now
+  "53300", // too_many_connections
+]);
+
+const DB_CONNECTIVITY_MESSAGE_PATTERNS = [
+  /connect\s+ECONNREFUSED/i,
+  /Connection terminated unexpectedly/i,
+  /Client has encountered a connection error/i,
+  /timeout expired/i,
+  /the database system is starting up/i,
+  /the database system is shutting down/i,
+];
+
+/**
+ * Identifica erros de conectividade ou indisponibilidade do PostgreSQL/Hyperdrive
+ * (incluindo AggregateError dual-stack e causas encadeadas por Drizzle/Better Auth),
+ * sem nunca confundir erros de negocio ou de validacao com falha de banco.
+ */
+export function isDatabaseConnectivityError(
+  error: unknown,
+  depth = 0,
+): boolean {
+  if (!error || depth > 4) {
+    return false;
+  }
+
+  if (error instanceof AuthDatabaseUnavailableError) {
+    return true;
+  }
+
+  if (typeof error === "object") {
+    const candidate = error as {
+      code?: unknown;
+      errno?: unknown;
+      message?: unknown;
+      cause?: unknown;
+      errors?: unknown;
+    };
+
+    if (typeof candidate.code === "string") {
+      if (
+        DB_NETWORK_ERROR_CODES.has(candidate.code) ||
+        DB_UNAVAILABLE_SQLSTATES.has(candidate.code) ||
+        /^08[0-9A-Z]{3}$/.test(candidate.code)
+      ) {
+        return true;
+      }
+    }
+
+    if (typeof candidate.message === "string") {
+      if (
+        DB_CONNECTIVITY_MESSAGE_PATTERNS.some((pattern) =>
+          pattern.test(candidate.message as string),
+        )
+      ) {
+        return true;
+      }
+    }
+
+    if (Array.isArray(candidate.errors)) {
+      if (
+        candidate.errors.some((nested) =>
+          isDatabaseConnectivityError(nested, depth + 1),
+        )
+      ) {
+        return true;
+      }
+    }
+
+    if (candidate.cause && candidate.cause !== error) {
+      if (isDatabaseConnectivityError(candidate.cause, depth + 1)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 export class AuthConfigurationError extends Error {
   constructor(message: string) {
     super(message);
@@ -345,7 +440,14 @@ export async function runWithAuthInstance<T>(
   const client = createClient(connectionString);
 
   try {
-    await client.connect();
+    try {
+      await client.connect();
+    } catch {
+      throw new AuthDatabaseUnavailableError(
+        "Auth database connection failed.",
+      );
+    }
+
     const db = drizzle(client as unknown as Client, { schema });
     const isProd = isProductionRuntime(options.isProduction);
 
@@ -365,7 +467,16 @@ export async function runWithAuthInstance<T>(
       enableNextCookiesPlugin: options.enableNextCookiesPlugin,
     });
 
-    return await callback(auth);
+    try {
+      return await callback(auth);
+    } catch (error) {
+      if (isDatabaseConnectivityError(error)) {
+        throw new AuthDatabaseUnavailableError(
+          "Auth database connection interrupted.",
+        );
+      }
+      throw error;
+    }
   } finally {
     await safeEndClient(client);
   }

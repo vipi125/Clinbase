@@ -45,9 +45,9 @@ export function AppShell({ children }: AppShellProps) {
   return (
     <div className="flex min-h-svh flex-col bg-[var(--color-surface-canvas)] text-[var(--color-text-primary)]">
       {/* Barra Superior Fixa (56px) */}
-      <header className="sticky top-0 z-30 flex h-14 w-full max-w-full items-center justify-between gap-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-card)]/95 px-2.5 backdrop-blur-sm sm:gap-3 sm:px-4">
+      <header className="sticky top-0 z-30 flex h-14 w-full max-w-full items-center justify-between gap-1.5 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-card)]/95 px-2.5 backdrop-blur-sm sm:gap-3 sm:px-4">
         {/* Esquerda: Controle do sumário + Marca CLINBASE (Proposta A) */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
