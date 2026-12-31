@@ -20,6 +20,7 @@ import {
 } from "@/db/schema/auth";
 import {
   createDefaultAuthEmailTransport,
+  resolveEmailTransportStatus,
   type AuthEmailTransport,
 } from "./email-transport";
 
@@ -52,12 +53,15 @@ export interface ClinbaseAuthRuntimeEnv {
   readonly BETTER_AUTH_SECRET?: string;
   readonly BETTER_AUTH_URL?: string;
   readonly NEXT_PUBLIC_APP_URL?: string;
+  readonly RESEND_API_KEY?: string;
+  readonly EMAIL_FROM?: string;
 }
 
 export interface CreateClinbaseAuthOptions {
   readonly secret?: string;
   readonly baseURL?: string;
   readonly isProduction?: boolean;
+  readonly env?: ClinbaseAuthRuntimeEnv;
   readonly emailTransport?: AuthEmailTransport;
   readonly enableNextCookiesPlugin?: boolean;
 }
@@ -226,6 +230,14 @@ export async function tryResolveCloudflareAuthEnv(): Promise<ClinbaseAuthRuntime
         typeof rawEnv.NEXT_PUBLIC_APP_URL === "string"
           ? rawEnv.NEXT_PUBLIC_APP_URL
           : undefined,
+      RESEND_API_KEY:
+        typeof rawEnv.RESEND_API_KEY === "string"
+          ? rawEnv.RESEND_API_KEY
+          : undefined,
+      EMAIL_FROM:
+        typeof rawEnv.EMAIL_FROM === "string"
+          ? rawEnv.EMAIL_FROM
+          : undefined,
     };
   } catch {
     return {};
@@ -332,9 +344,16 @@ export function createClinbaseAuth(
     baseURL: options.baseURL,
     isProduction: isProd,
   });
+  const emailStatus = resolveEmailTransportStatus({
+    isProduction: isProd,
+    env: options.env,
+  });
   const emailTransport =
     options.emailTransport ??
-    createDefaultAuthEmailTransport({ isProduction: isProd });
+    createDefaultAuthEmailTransport({
+      isProduction: isProd,
+      env: options.env,
+    });
 
   const enableNextCookies = options.enableNextCookiesPlugin ?? true;
 
@@ -375,7 +394,7 @@ export function createClinbaseAuth(
       },
     },
     emailVerification: {
-      sendOnSignUp: false,
+      sendOnSignUp: emailStatus.providerConfigured || !isProd,
       autoSignInAfterVerification: true,
       async sendVerificationEmail({ user, url, token }) {
         if (!emailTransport.sendVerificationEmail) {
@@ -477,6 +496,7 @@ export async function runWithAuthInstance<T>(
         isProduction: isProd,
       }),
       isProduction: isProd,
+      env: runtimeEnv,
       emailTransport: options.emailTransport,
       enableNextCookiesPlugin: options.enableNextCookiesPlugin,
     });

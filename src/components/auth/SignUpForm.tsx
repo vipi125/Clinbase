@@ -60,7 +60,9 @@ export function SignUpForm({ nextPath }: SignUpFormProps) {
   const [successEmail, setSuccessEmail] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const destination = sanitizeReturnPath(nextPath, "/conta");
+  const destination = nextPath
+    ? sanitizeReturnPath(nextPath, "/completar-perfil")
+    : "/completar-perfil";
 
   function handleFieldBlur(field: keyof FieldErrors) {
     setTouched((prev) => ({ ...prev, [field]: true }));

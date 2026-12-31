@@ -27,6 +27,12 @@ const KNOWN_ERROR_MESSAGES: Readonly<Record<string, string>> = {
     "O serviço de autenticação está temporariamente indisponível neste ambiente. Tente novamente em instantes.",
   AUTH_MISCONFIGURED:
     "O serviço de autenticação ainda não está configurado neste ambiente.",
+  AUTH_EMAIL_NOT_CONFIGURED:
+    "O envio real de e-mails ainda não está habilitado neste ambiente.",
+  AUTH_EMAIL_DELIVERY_FAILED:
+    "Não foi possível entregar o e-mail neste momento. Tente novamente em instantes.",
+  EMAIL_RATE_LIMITED:
+    "Aguarde alguns instantes antes de solicitar um novo envio de e-mail.",
   FAILED_TO_CREATE_USER:
     "Não foi possível concluir o cadastro neste momento. Verifique os dados e tente novamente.",
 };

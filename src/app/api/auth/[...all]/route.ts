@@ -9,6 +9,11 @@ import {
   tryResolveAuthConnectionString,
   tryResolveCloudflareAuthEnv,
 } from "@/auth/config";
+import {
+  AuthEmailDeliveryError,
+  AuthEmailRateLimitError,
+  AuthEmailTransportNotConfiguredError,
+} from "@/auth/email-transport";
 
 export const dynamic = "force-dynamic";
 
@@ -88,6 +93,48 @@ async function handleAuthRequest(
       return createServiceUnavailableResponse(
         "AUTH_MISCONFIGURED",
         "Serviço de autenticação não configurado corretamente neste ambiente.",
+      );
+    }
+
+    if (error instanceof AuthEmailTransportNotConfiguredError) {
+      return createServiceUnavailableResponse(
+        "AUTH_EMAIL_NOT_CONFIGURED",
+        "O envio real de e-mails transacionais ainda não está configurado neste ambiente.",
+      );
+    }
+
+    if (error instanceof AuthEmailDeliveryError) {
+      return NextResponse.json(
+        {
+          error: "AUTH_EMAIL_DELIVERY_FAILED",
+          code: "AUTH_EMAIL_DELIVERY_FAILED",
+          message:
+            "Não foi possível entregar o e-mail neste momento. Tente novamente em instantes.",
+        },
+        {
+          status: 502,
+          headers: {
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+
+    if (error instanceof AuthEmailRateLimitError) {
+      return NextResponse.json(
+        {
+          error: "EMAIL_RATE_LIMITED",
+          code: "EMAIL_RATE_LIMITED",
+          message: error.message,
+          retryAfterSeconds: error.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store",
+            "Retry-After": String(error.retryAfterSeconds),
+          },
+        },
       );
     }
 

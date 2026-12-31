@@ -45,7 +45,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      {/* Seção 1 — Índice das Especialidades Iniciais (4 piloto) */}
+      {/* Seção 1 — Frentes iniciais de validação de conteúdo (todas as 18 especialidades com igual peso estrutural) */}
       <section aria-labelledby="piloto-heading" className="space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
@@ -56,8 +56,14 @@ export default function HomePage() {
               id="piloto-heading"
               className="mt-1 text-lg font-semibold tracking-[-0.015em] text-[var(--color-brand-primary)] sm:text-xl"
             >
-              Especialidades-piloto cadastradas
+              Áreas de validação inicial
             </h2>
+            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[var(--color-text-secondary)]">
+              Todas as {INITIAL_SPECIALTIES.length} especialidades cadastradas
+              possuem igual relevância e estão disponíveis na biblioteca e no
+              perfil. As quatro áreas abaixo representam apenas a frente inicial
+              de validação de curadoria.
+            </p>
           </div>
 
           <Link

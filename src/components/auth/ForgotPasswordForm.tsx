@@ -4,12 +4,22 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { authClient } from "@/auth/client";
+import type { EmailTransportMode } from "@/auth/email-transport";
 import { mapAuthErrorToMessage } from "@/auth/error-messages";
 import { forgotPasswordInputSchema } from "@/auth/schemas";
 import { AuthField } from "./AuthField";
 import { AuthStatusBanner } from "./AuthStatusBanner";
 
-export function ForgotPasswordForm() {
+export interface ForgotPasswordFormProps {
+  readonly emailTransportMode?: EmailTransportMode;
+}
+
+export function ForgotPasswordForm({
+  emailTransportMode = "transactional",
+}: ForgotPasswordFormProps) {
+  const isDevCapture = emailTransportMode === "dev_capture";
+  const isUnconfigured = emailTransportMode === "unconfigured";
+
   const [email, setEmail] = useState("");
   const [touched, setTouched] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -83,6 +93,22 @@ export function ForgotPasswordForm() {
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-5">
+      {isDevCapture && (
+        <AuthStatusBanner
+          variant="info"
+          title="Envio real de e-mail ainda não configurado neste ambiente"
+          message="Em desenvolvimento local, nenhuma mensagem externa será enviada. Por segurança, links de recuperação de senha não são exibidos em páginas públicas."
+        />
+      )}
+
+      {isUnconfigured && (
+        <AuthStatusBanner
+          variant="info"
+          title="Envio transacional de e-mail indisponível"
+          message="O provedor de e-mail transacional ainda não foi configurado neste ambiente. Não é possível enviar links de redefinição no momento."
+        />
+      )}
+
       {submitError && (
         <AuthStatusBanner
           variant="error"
@@ -93,9 +119,17 @@ export function ForgotPasswordForm() {
 
       {submitted && (
         <AuthStatusBanner
-          variant="success"
-          title="Solicitação registrada"
-          message="Se houver uma conta associada a este e-mail, enviaremos as instruções para redefinir sua senha. Verifique também a caixa de spam."
+          variant={isDevCapture ? "info" : "success"}
+          title={
+            isDevCapture
+              ? "Solicitação registrada em modo de desenvolvimento"
+              : "Solicitação registrada"
+          }
+          message={
+            isDevCapture
+              ? "Como não há provedor de e-mail externo configurado neste ambiente local, nenhum e-mail real foi disparado. A proteção contra enumeração de contas permanece ativa."
+              : "Se houver uma conta associada a este e-mail, enviaremos as instruções para redefinir sua senha. Verifique também a caixa de spam."
+          }
         />
       )}
 
@@ -113,12 +147,12 @@ export function ForgotPasswordForm() {
         placeholder="nome@instituicao.com.br"
         hint="Informe o endereço usado no cadastro para receber o link temporário de redefinição."
         error={touched ? emailError : null}
-        disabled={submitting}
+        disabled={submitting || isUnconfigured}
       />
 
       <button
         type="submit"
-        disabled={submitting}
+        disabled={submitting || isUnconfigured}
         aria-busy={submitting}
         className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--color-brand-primary)] px-4 text-sm font-medium text-[var(--color-brand-primary-foreground)] transition-colors hover:bg-[var(--color-brand-primary-hover)] disabled:cursor-not-allowed disabled:opacity-65"
       >

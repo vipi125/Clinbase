@@ -1,4 +1,8 @@
 import React from "react";
+import {
+  resolveEmailTransportStatus,
+  tryResolveCloudflareAuthEnv,
+} from "@/auth";
 import { AuthPageFrame } from "@/components/auth/AuthPageFrame";
 import { VerifyEmailPanel } from "@/components/auth/VerifyEmailPanel";
 
@@ -22,6 +26,9 @@ export default async function VerificarEmailPage({
   const token = Array.isArray(params?.token) ? params?.token[0] : params?.token;
   const email = Array.isArray(params?.email) ? params?.email[0] : params?.email;
 
+  const runtimeEnv = await tryResolveCloudflareAuthEnv();
+  const emailStatus = resolveEmailTransportStatus({ env: runtimeEnv });
+
   return (
     <AuthPageFrame
       activeFlow="verificar-email"
@@ -29,7 +36,11 @@ export default async function VerificarEmailPage({
       title="Verificar endereço de e-mail"
       description="Confirme o e-mail associado à sua conta ou solicite um novo link de verificação."
     >
-      <VerifyEmailPanel token={token} initialEmail={email} />
+      <VerifyEmailPanel
+        token={token}
+        initialEmail={email}
+        emailTransportMode={emailStatus.mode}
+      />
     </AuthPageFrame>
   );
 }
