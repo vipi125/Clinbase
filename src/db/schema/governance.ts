@@ -1,5 +1,6 @@
 import {
   type AnyPgColumn,
+  boolean,
   date,
   index,
   integer,
@@ -104,6 +105,7 @@ export const sources = pgTable("sources", {
   ),
   retractionNote: text("retraction_note"),
   evidenceAppraisal: jsonb("evidence_appraisal").$type<SourceEvidenceAppraisal>(),
+  isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

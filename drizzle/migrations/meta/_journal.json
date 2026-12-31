@@ -50,6 +50,13 @@
       "when": 1798755000000,
       "tag": "0006_scientific_intelligence_and_sus",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798758600000,
+      "tag": "0007_source_registry_lifecycle",
+      "breakpoints": true
     }
   ]
 }

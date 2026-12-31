@@ -37,6 +37,7 @@ export const sourceOrganizations = pgTable(
     scope: sourceScopeEnum("scope").notNull(),
     countryCode: char("country_code", { length: 2 }),
     officialUrl: text("official_url"),
+    guidelinesUrl: text("guidelines_url"),
     issn: text("issn"),
     description: text("description"),
     verificationStatus: sourceVerificationStatusEnum("verification_status")

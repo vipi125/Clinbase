@@ -6,11 +6,14 @@ import {
 } from "@/db/runtime";
 import { diseases } from "@/db/schema/clinical";
 import { auditLogs, contentSources, sources } from "@/db/schema/governance";
+import type { SourceVerificationStatus } from "@/services/evidence/constants";
+import { toggleSourceActiveSchema } from "@/services/evidence/schemas";
 import type { ClinicalSourceType } from "@/services/library";
 import {
   AdminServiceError,
   EDITORIAL_ROLES,
   resolveAdminRuntimeEnv,
+  REVIEWER_ROLES,
 } from "./guard";
 import {
   attachDiseaseSourceSchema,
@@ -30,6 +33,9 @@ export interface AdminSourceItem {
   readonly url: string | null;
   readonly licenseOrCopyrightNote: string | null;
   readonly accessedAt: string;
+  readonly verificationStatus: SourceVerificationStatus;
+  readonly lastVerifiedAt: string | null;
+  readonly isActive: boolean;
   readonly createdAt: string;
 }
 
@@ -97,11 +103,14 @@ export async function listAdminSources(
           url: sources.url,
           licenseOrCopyrightNote: sources.licenseOrCopyrightNote,
           accessedAt: sources.accessedAt,
+          verificationStatus: sources.verificationStatus,
+          lastVerifiedAt: sources.lastVerifiedAt,
+          isActive: sources.isActive,
           createdAt: sources.createdAt,
         })
         .from(sources)
         .where(conditions.length > 0 ? and(...conditions) : undefined)
-        .orderBy(desc(sources.publicationYear), asc(sources.title))
+        .orderBy(desc(sources.isActive), desc(sources.publicationYear), asc(sources.title))
         .limit(200);
 
       return rows.map((row) => ({
@@ -116,6 +125,11 @@ export async function listAdminSources(
         url: row.url ?? null,
         licenseOrCopyrightNote: row.licenseOrCopyrightNote ?? null,
         accessedAt: row.accessedAt.toISOString(),
+        verificationStatus: row.verificationStatus as SourceVerificationStatus,
+        lastVerifiedAt: row.lastVerifiedAt
+          ? row.lastVerifiedAt.toISOString()
+          : null,
+        isActive: row.isActive,
         createdAt: row.createdAt.toISOString(),
       }));
     },
@@ -197,6 +211,12 @@ export async function createAdminSource(
         url: created.url ?? null,
         licenseOrCopyrightNote: created.licenseOrCopyrightNote ?? null,
         accessedAt: created.accessedAt.toISOString(),
+        verificationStatus:
+          created.verificationStatus as SourceVerificationStatus,
+        lastVerifiedAt: created.lastVerifiedAt
+          ? created.lastVerifiedAt.toISOString()
+          : null,
+        isActive: created.isActive,
         createdAt: created.createdAt.toISOString(),
       };
     },
@@ -266,6 +286,74 @@ export async function updateAdminSource(
       });
 
       return { id: sourceId };
+    },
+    {
+      env: runtimeEnv,
+      localFallbackUrl: options.localFallbackUrl,
+      clientFactory: options.clientFactory,
+    },
+  );
+}
+
+/**
+ * Desativa ou reativa uma fonte bibliografica sem excluir o registro nem seu historico
+ * de verificacoes ou referencias congeladas em snapshots publicados.
+ */
+export async function setAdminSourceActive(
+  actor: AuthenticatedActorContext,
+  sourceId: string,
+  rawInput: unknown,
+  options: RuntimeConnectionOptions = {},
+): Promise<{ readonly id: string; readonly isActive: boolean }> {
+  if (!REVIEWER_ROLES.includes(actor.role)) {
+    throw new AdminServiceError(
+      403,
+      "FORBIDDEN_REVIEWER_ONLY",
+      "Apenas revisores clínicos ou administradores podem desativar ou reativar fontes científicas.",
+    );
+  }
+  const parsed = toggleSourceActiveSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new AdminServiceError(
+      400,
+      "VALIDATION_ERROR",
+      parsed.error.issues[0]?.message ?? "Payload inválido para status da fonte.",
+    );
+  }
+  const runtimeEnv = await resolveAdminRuntimeEnv(options.env);
+
+  return withActorTransaction(
+    actor,
+    async (tx) => {
+      const [updated] = await tx
+        .update(sources)
+        .set({
+          isActive: parsed.data.isActive,
+          updatedAt: new Date(),
+        })
+        .where(eq(sources.id, sourceId))
+        .returning({ id: sources.id, isActive: sources.isActive });
+
+      if (!updated) {
+        throw new AdminServiceError(
+          404,
+          "SOURCE_NOT_FOUND",
+          "Fonte científica não encontrada.",
+        );
+      }
+
+      await tx.insert(auditLogs).values({
+        actorId: actor.actorId,
+        action: parsed.data.isActive ? "source.reactivated" : "source.deactivated",
+        entityType: "source",
+        entityId: sourceId,
+        metadata: {
+          isActive: parsed.data.isActive,
+          reason: parsed.data.reason ?? null,
+        },
+      });
+
+      return updated;
     },
     {
       env: runtimeEnv,

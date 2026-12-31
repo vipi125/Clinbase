@@ -7,6 +7,7 @@ import {
   LOCATION_PRECISIONS,
   MONITORING_EVENT_STATUSES,
   MONITORING_IMPACT_LEVELS,
+  SOURCE_ORGANIZATION_KINDS,
   SOURCE_SCOPES,
   SOURCE_VERIFICATION_STATUSES,
 } from "./constants";
@@ -208,5 +209,76 @@ export const transitionMonitoringEventSchema = z
   .object({
     status: z.enum(MONITORING_EVENT_STATUSES),
     resolutionNotes: OPTIONAL_TEXT(1500),
+  })
+  .strict();
+
+const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const COUNTRY_CODE_REGEX = /^[A-Z]{2}$/;
+const ISSN_REGEX = /^\d{4}-\d{3}[\dX]$/i;
+
+const OPTIONAL_COUNTRY_CODE = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .nullable()
+  .optional()
+  .transform((v) => (v && v.length > 0 ? v : null))
+  .refine((v) => !v || COUNTRY_CODE_REGEX.test(v), {
+    message: "Informe código ISO-2 de país com 2 letras (ex.: BR, US, GB).",
+  });
+
+const OPTIONAL_ISSN = z
+  .string()
+  .trim()
+  .nullable()
+  .optional()
+  .transform((v) => (v && v.length > 0 ? v.toUpperCase() : null))
+  .refine((v) => !v || ISSN_REGEX.test(v), {
+    message: "ISSN inválido. Utilize o formato 0000-0000 ou 0000-000X.",
+  });
+
+export const createSourceOrganizationSchema = z
+  .object({
+    slug: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .min(2)
+      .max(120)
+      .regex(SLUG_REGEX, "Slug deve conter apenas letras minúsculas, números e hífens.")
+      .optional(),
+    acronym: OPTIONAL_TEXT(40),
+    name: z.string().trim().min(3, "Informe o nome oficial completo.").max(260),
+    kind: z.enum(SOURCE_ORGANIZATION_KINDS),
+    scope: z.enum(SOURCE_SCOPES),
+    countryCode: OPTIONAL_COUNTRY_CODE,
+    officialUrl: OPTIONAL_SAFE_URL,
+    guidelinesUrl: OPTIONAL_SAFE_URL,
+    issn: OPTIONAL_ISSN,
+    description: OPTIONAL_TEXT(1200),
+    specialtyIds: z.array(UUID).max(40).optional().default([]),
+  })
+  .strict();
+
+export const updateSourceOrganizationSchema = z
+  .object({
+    acronym: OPTIONAL_TEXT(40),
+    name: z.string().trim().min(3).max(260).optional(),
+    kind: z.enum(SOURCE_ORGANIZATION_KINDS).optional(),
+    scope: z.enum(SOURCE_SCOPES).optional(),
+    countryCode: OPTIONAL_COUNTRY_CODE,
+    officialUrl: OPTIONAL_SAFE_URL,
+    guidelinesUrl: OPTIONAL_SAFE_URL,
+    issn: OPTIONAL_ISSN,
+    description: OPTIONAL_TEXT(1200),
+    isActive: z.boolean().optional(),
+    specialtyIds: z.array(UUID).max(40).optional(),
+  })
+  .strict();
+
+export const toggleSourceActiveSchema = z
+  .object({
+    isActive: z.boolean(),
+    reason: OPTIONAL_TEXT(400),
   })
   .strict();

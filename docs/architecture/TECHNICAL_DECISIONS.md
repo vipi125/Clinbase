@@ -87,3 +87,10 @@ Para evitar confundir canais comerciais distintos com integrações técnicas pr
 5. **Parecer jurídico/regulatório pré-lançamento** (Termos de Uso, Política de Privacidade LGPD, política de retenção/anonimização de autoria editorial e enquadramento não-SaMD).
 6. **Viabilidade comercial, técnica e jurídica das redes de farmácias candidatas e resolução CEP → município/IBGE/UF** (Fases 2–3): validar canais oficiais (APIs B2B, feeds de afiliados ou agregadores homologados) junto às candidatas prioritárias do Sul (*Farmácias São João*, *Panvel*, *Farmácias Associadas*) e nacionais (*Pague Menos*, *Droga Raia*), incluindo granularidade real por CEP/loja, restrições ANVISA para medicamentos tarjados em feeds comerciais, termos de uso para comparação de preços e base confiável de CEP/IBGE.
 7. **Fluxo de consentimento LGPD para geolocalização automática opt-in** (Fase 3): desenho de aviso de permissão e regra de descarte imediato de coordenadas após resolução para CEP/município/UF.
+
+---
+
+### ADR-019 — Ciclo de Vida e Registro Administrativo de Organizações Científicas (`0007`)
+- **Decisão:** Reutilizar `public.source_organizations`, `public.source_organization_specialties`, `public.sources` e `public.source_verification_logs` (sem tabelas redundantes), adicionando `guidelines_url` em `source_organizations` e `is_active` em `sources` (`0007_source_registry_lifecycle.sql`).
+- **Motivo:** Permitir desativar/reativar organizações e publicações no painel `/admin/fontes` sem apagar registros nem romper `source_verification_logs` (append-only) ou referências congeladas em `published_snapshot`, além de registrar separadamente o portal institucional e a página oficial de diretrizes.
+- **Segurança:** Edição de ciclo de vida (`is_active`), vínculos de especialidades e status documental permanecem restritos a `clinical_reviewer` e `admin` (enforced via `FORCE RLS` + service guards); toda nova organização cadastrada nasce estritamente como `pending_verification`.

@@ -2,8 +2,9 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ExternalLink, Plus, ShieldCheck } from "lucide-react";
+import { Archive, ExternalLink, Plus, RotateCcw, ShieldCheck } from "lucide-react";
 import type { AdminSourceItem } from "@/services/admin";
+import { SOURCE_VERIFICATION_STATUS_LABELS } from "@/services/evidence/constants";
 import {
   SOURCE_TYPE_LABELS,
   SOURCE_TYPES,
@@ -12,8 +13,10 @@ import {
 
 export function SourcesManager({
   sources,
+  canManageLifecycle = false,
 }: {
   readonly sources: readonly AdminSourceItem[];
+  readonly canManageLifecycle?: boolean;
 }) {
   const router = useRouter();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -34,10 +37,51 @@ export function SourcesManager({
   );
   const [busy, setBusy] = useState(false);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     kind: "ok" | "error";
     text: string;
   } | null>(null);
+
+  async function handleToggleSourceActive(src: AdminSourceItem) {
+    setTogglingId(src.id);
+    setFeedback(null);
+    try {
+      const response = await fetch(`/api/admin/sources/${src.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !src.isActive }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+
+      if (!response.ok) {
+        setFeedback({
+          kind: "error",
+          text:
+            data?.message ??
+            "Não foi possível alterar o status de ativação da referência.",
+        });
+        return;
+      }
+
+      setFeedback({
+        kind: "ok",
+        text: src.isActive
+          ? "Referência desativada preservando todo o histórico documental e snapshots publicados."
+          : "Referência reativada na biblioteca de fontes.",
+      });
+      router.refresh();
+    } catch {
+      setFeedback({
+        kind: "error",
+        text: "Erro de comunicação ao alterar o status da referência.",
+      });
+    } finally {
+      setTogglingId(null);
+    }
+  }
 
   async function handleVerifySource(sourceId: string) {
     setVerifyingId(sourceId);
@@ -342,11 +386,16 @@ export function SourcesManager({
           {sources.map((src) => (
             <article
               key={src.id}
-              className="flex flex-wrap items-start justify-between gap-3 py-3.5 text-xs"
+              className={`flex flex-wrap items-start justify-between gap-3 py-3.5 text-xs ${!src.isActive ? "opacity-65" : ""}`}
             >
               <div className="max-w-2xl space-y-1">
                 <p className="font-semibold text-[var(--color-text-primary)]">
                   {src.title}
+                  {!src.isActive && (
+                    <span className="ml-2 font-mono text-[10px] font-semibold tracking-wider text-amber-800 uppercase dark:text-amber-300">
+                      [Desativada]
+                    </span>
+                  )}
                 </p>
                 <p className="text-[var(--color-text-secondary)]">
                   {src.institution} · {src.publicationYear} ·{" "}
@@ -355,6 +404,15 @@ export function SourcesManager({
                   {src.versionLabel ? ` · ${src.versionLabel}` : ""}
                 </p>
                 <div className="flex flex-wrap items-center gap-4 text-[11px] text-[var(--color-text-muted)]">
+                  <span>
+                    Status:{" "}
+                    {SOURCE_VERIFICATION_STATUS_LABELS[src.verificationStatus]}
+                  </span>
+                  {src.lastVerifiedAt && (
+                    <span className="tabular-clinical">
+                      Última verificação: {src.lastVerifiedAt.slice(0, 10)}
+                    </span>
+                  )}
                   {src.doi && <span className="font-mono">DOI: {src.doi}</span>}
                   <span>Consultada em {src.accessedAt.slice(0, 10)}</span>
                   {src.url && (
@@ -371,7 +429,7 @@ export function SourcesManager({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={verifyingId === src.id}
@@ -390,6 +448,26 @@ export function SourcesManager({
                 >
                   Editar
                 </button>
+                {canManageLifecycle && (
+                  <button
+                    type="button"
+                    disabled={togglingId === src.id}
+                    onClick={() => handleToggleSourceActive(src)}
+                    className="inline-flex h-8 items-center gap-1 rounded border border-[var(--color-border-subtle)] px-2.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)] disabled:opacity-60"
+                  >
+                    {src.isActive ? (
+                      <>
+                        <Archive className="h-3 w-3" aria-hidden="true" />
+                        Desativar
+                      </>
+                    ) : (
+                      <>
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        Reativar
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </article>
           ))}

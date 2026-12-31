@@ -536,6 +536,7 @@ describe("CLINBASE — Bloco 1.2.2 Hardened (Camada de Banco Neon + Drizzle + RL
       "0004_expand_user_profile_and_interests",
       "0005_editorial_workflow_support",
       "0006_scientific_intelligence_and_sus",
+      "0007_source_registry_lifecycle",
     ]);
 
     const sql0 = fs.readFileSync(
