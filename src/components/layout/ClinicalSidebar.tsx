@@ -12,6 +12,7 @@ import {
   FileText,
   Home,
   Pill,
+  ShieldCheck,
   Star,
   X,
 } from "lucide-react";
@@ -24,6 +25,7 @@ const PRIMARY_NAV = [
   { href: "/medicamentos", label: "Farmacologia", icon: Pill },
   { href: "/prescricoes", label: "Prescrições", icon: FileText },
   { href: "/documentos", label: "Documentos médicos", icon: ClipboardCheck },
+  { href: "/evidencias", label: "Fontes e Evidências", icon: ShieldCheck },
   { href: "/favoritos", label: "Favoritos", icon: Star },
   { href: "/historico", label: "Histórico", icon: Clock },
 ] as const;
@@ -43,20 +45,10 @@ function SidebarContent({
 }) {
   const pathname = usePathname();
   const [pilotOpen, setPilotOpen] = useState(true);
-  const [expandedSpecialties, setExpandedSpecialties] = useState<
-    Record<string, boolean>
-  >({ cardiologia: true });
   const [otherSpecialtiesOpen, setOtherSpecialtiesOpen] = useState(false);
 
   const pilotSpecialties = INITIAL_SPECIALTIES.filter((s) => s.isPilot);
   const otherSpecialties = INITIAL_SPECIALTIES.filter((s) => !s.isPilot);
-
-  function toggleSpecialty(slug: string) {
-    setExpandedSpecialties((prev) => ({
-      ...prev,
-      [slug]: !prev[slug],
-    }));
-  }
 
   return (
     <div className="flex h-full flex-col overflow-y-auto px-2.5 py-3">
@@ -120,7 +112,7 @@ function SidebarContent({
               aria-expanded={pilotOpen}
               className="flex min-h-8 w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs font-semibold text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-subtle)]"
             >
-              <span>Especialidades-piloto ({pilotSpecialties.length})</span>
+              <span>Frentes iniciais ({pilotSpecialties.length})</span>
               {pilotOpen ? (
                 <ChevronDown className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
               ) : (
@@ -131,39 +123,19 @@ function SidebarContent({
             {pilotOpen && (
               <ul className="space-y-0.5 pt-0.5 pl-0.5">
                 {pilotSpecialties.map((specialty) => {
-                  const hasSubtopics = Boolean(
-                    specialty.plannedFocusTopics &&
-                      specialty.plannedFocusTopics.length > 0,
-                  );
-                  const isExpanded = !!expandedSpecialties[specialty.slug];
                   const href = `/biblioteca/${specialty.slug}`;
-                  const isCurrent = pathname === href;
+                  const isCurrent =
+                    pathname === href || pathname.startsWith(`${href}/`);
 
                   return (
                     <li key={specialty.slug}>
                       <div className="flex items-center gap-0.5">
-                        {hasSubtopics ? (
-                          <button
-                            type="button"
-                            onClick={() => toggleSpecialty(specialty.slug)}
-                            aria-expanded={isExpanded}
-                            aria-label={`Expandir ${specialty.name}`}
-                            className="inline-flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
-                          >
-                            {isExpanded ? (
-                              <ChevronDown className="h-3.5 w-3.5" />
-                            ) : (
-                              <ChevronRight className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-                        ) : (
-                          <span
-                            aria-hidden="true"
-                            className="inline-flex h-7 w-6 shrink-0 items-center justify-center"
-                          >
-                            <span className="h-1 w-1 rounded-full bg-[var(--color-border-strong)]" />
-                          </span>
-                        )}
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex h-7 w-6 shrink-0 items-center justify-center"
+                        >
+                          <span className="h-1 w-1 rounded-full bg-[var(--color-border-strong)]" />
+                        </span>
 
                         <Link
                           href={href}
@@ -178,24 +150,6 @@ function SidebarContent({
                           <span className="truncate">{specialty.name}</span>
                         </Link>
                       </div>
-
-                      {hasSubtopics &&
-                        isExpanded &&
-                        specialty.plannedFocusTopics && (
-                          <ul className="mt-0.5 ml-3 space-y-0.5 border-l border-[var(--color-border-subtle)] pl-2.5">
-                            {specialty.plannedFocusTopics.map((topic) => (
-                              <li key={topic}>
-                                <Link
-                                  href={href}
-                                  onClick={onNavigate}
-                                  className="block truncate rounded-md px-2 py-1 text-[11px] text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
-                                >
-                                  {topic}
-                                </Link>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
                     </li>
                   );
                 })}

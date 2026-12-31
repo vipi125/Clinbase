@@ -1,0 +1,212 @@
+import { z } from "zod";
+import {
+  ALGORITHM_ORIGIN_TYPES,
+  APPRAISAL_FRAMEWORKS,
+  BRAZILIAN_ALIGNMENT_STATUSES,
+  EVIDENCE_CATEGORIES,
+  LOCATION_PRECISIONS,
+  MONITORING_EVENT_STATUSES,
+  MONITORING_IMPACT_LEVELS,
+  SOURCE_SCOPES,
+  SOURCE_VERIFICATION_STATUSES,
+} from "./constants";
+
+const UUID = z.string().uuid("Identificador UUID inválido.");
+
+const OPTIONAL_TEXT = (max = 500) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null));
+
+const OPTIONAL_SAFE_URL = z
+  .string()
+  .trim()
+  .max(1000)
+  .nullable()
+  .optional()
+  .transform((v) => (v && v.length > 0 ? v : null))
+  .refine(
+    (v) => {
+      if (!v) return true;
+      try {
+        const parsed = new URL(v);
+        return parsed.protocol === "https:" || parsed.protocol === "http:";
+      } catch {
+        return false;
+      }
+    },
+    { message: "Informe uma URL válida iniciando com http:// ou https://." },
+  );
+
+export const evidenceAppraisalSchema = z
+  .object({
+    studyType: OPTIONAL_TEXT(160),
+    methodologicalDesign: OPTIONAL_TEXT(240),
+    population: OPTIONAL_TEXT(400),
+    intervention: OPTIONAL_TEXT(400),
+    comparator: OPTIONAL_TEXT(400),
+    outcomes: OPTIONAL_TEXT(500),
+    limitations: OPTIONAL_TEXT(600),
+    conflictsOfInterest: OPTIONAL_TEXT(400),
+    funding: OPTIONAL_TEXT(400),
+    evidenceGrade: OPTIONAL_TEXT(120),
+    recommendationStrength: OPTIONAL_TEXT(120),
+    appraisalFramework: z.enum(APPRAISAL_FRAMEWORKS).nullable().optional(),
+    originalSocietyScale: OPTIONAL_TEXT(160),
+  })
+  .strict();
+
+export const enrichSourceMetadataSchema = z
+  .object({
+    organizationId: UUID.nullable().optional(),
+    scope: z.enum(SOURCE_SCOPES).optional(),
+    evidenceCategory: z.enum(EVIDENCE_CATEGORIES).nullable().optional(),
+    journalOrPublisher: OPTIONAL_TEXT(240),
+    volume: OPTIONAL_TEXT(40),
+    issue: OPTIONAL_TEXT(40),
+    pages: OPTIONAL_TEXT(60),
+    pmid: OPTIONAL_TEXT(32),
+    pmcid: OPTIONAL_TEXT(32),
+    nctId: OPTIONAL_TEXT(32),
+    issn: OPTIONAL_TEXT(24),
+    isbn: OPTIONAL_TEXT(32),
+    publishedDate: OPTIONAL_TEXT(16),
+    lastUpdatedDate: OPTIONAL_TEXT(16),
+    verificationStatus: z.enum(SOURCE_VERIFICATION_STATUSES).optional(),
+    supersededBySourceId: UUID.nullable().optional(),
+    retractionNote: OPTIONAL_TEXT(800),
+    evidenceAppraisal: evidenceAppraisalSchema.nullable().optional(),
+  })
+  .strict();
+
+export const createClinicalClaimSchema = z
+  .object({
+    diseaseId: UUID,
+    sectionId: UUID.nullable().optional().default(null),
+    statementText: z
+      .string()
+      .trim()
+      .min(10, "Descreva a afirmação clínica com clareza (mínimo 10 caracteres).")
+      .max(2000),
+    recommendationSummary: OPTIONAL_TEXT(1000),
+    originalScaleLabel: OPTIONAL_TEXT(160),
+    evidenceQualityLabel: OPTIONAL_TEXT(160),
+    strengthLabel: OPTIONAL_TEXT(160),
+    sortOrder: z.number().int().min(0).max(9999).default(0),
+  })
+  .strict();
+
+export const createClaimSourceLinkSchema = z
+  .object({
+    claimId: UUID,
+    sourceId: UUID,
+    precision: z.enum(LOCATION_PRECISIONS).default("partial"),
+    documentPage: OPTIONAL_TEXT(60),
+    viewerPage: OPTIONAL_TEXT(60),
+    sectionLabel: OPTIONAL_TEXT(240),
+    subsectionLabel: OPTIONAL_TEXT(240),
+    paragraphLabel: OPTIONAL_TEXT(120),
+    recommendationNumber: OPTIONAL_TEXT(80),
+    tableLabel: OPTIONAL_TEXT(120),
+    figureLabel: OPTIONAL_TEXT(120),
+    supplementLabel: OPTIONAL_TEXT(160),
+    lineReference: OPTIONAL_TEXT(80),
+    deepLinkUrl: OPTIONAL_SAFE_URL,
+    locatorInstructions: OPTIONAL_TEXT(600),
+    excerptNote: OPTIONAL_TEXT(600),
+  })
+  .strict();
+
+export const upsertBrazilianApplicabilitySchema = z
+  .object({
+    diseaseId: UUID.nullable().optional(),
+    claimId: UUID.nullable().optional(),
+    alignmentStatus: z.enum(BRAZILIAN_ALIGNMENT_STATUSES),
+    internationalEvidenceNote: OPTIONAL_TEXT(1000),
+    internationalRecommendationNote: OPTIONAL_TEXT(1000),
+    brazilianSocietyNote: OPTIONAL_TEXT(1000),
+    msProtocolNote: OPTIONAL_TEXT(1000),
+    anvisaRegulatoryStatus: OPTIONAL_TEXT(600),
+    susIncorporationStatus: OPTIONAL_TEXT(600),
+    susAvailabilityNote: OPTIONAL_TEXT(600),
+    divergenceSummary: OPTIONAL_TEXT(1200),
+    nationalSourceId: UUID.nullable().optional(),
+  })
+  .strict()
+  .refine((d) => Boolean(d.diseaseId || d.claimId), {
+    message: "Informe o capítulo (diseaseId) ou a afirmação clínica (claimId).",
+  });
+
+export const createRenameEntrySchema = z
+  .object({
+    medicationId: UUID.nullable().optional().default(null),
+    activeIngredient: z.string().trim().min(2).max(240),
+    presentation: z.string().trim().min(2).max(240),
+    concentration: OPTIONAL_TEXT(120),
+    pharmaceuticalForm: z.string().trim().min(2).max(160),
+    financingComponent: z.enum([
+      "cbaf_atencao_basica",
+      "cesaf_estrategico",
+      "ceaf_especializado",
+      "hospitalar_sus",
+      "not_incorporated_sus",
+      "commercial_only",
+    ]),
+    classificationCode: OPTIONAL_TEXT(80),
+    plannedIndication: OPTIONAL_TEXT(600),
+    dispensingRestrictions: OPTIONAL_TEXT(600),
+    pcdtReference: OPTIONAL_TEXT(240),
+    referenceSourceId: UUID.nullable().optional().default(null),
+    renameVersion: z.string().trim().min(4, "Informe a edição vigente da RENAME (ex.: RENAME 2024).").max(80),
+    effectiveDate: OPTIONAL_TEXT(16),
+    verificationStatus: z
+      .enum(SOURCE_VERIFICATION_STATUSES)
+      .optional()
+      .default("pending_verification"),
+  })
+  .strict();
+
+export const createGuidelineAlgorithmSchema = z
+  .object({
+    diseaseId: UUID.nullable().optional().default(null),
+    specialtyId: UUID,
+    title: z.string().trim().min(4).max(240),
+    description: OPTIONAL_TEXT(1000),
+    originType: z.enum(ALGORITHM_ORIGIN_TYPES),
+    sourceId: UUID,
+    sourceLocationNote: OPTIONAL_TEXT(300),
+    versionLabel: OPTIONAL_TEXT(80),
+    publishedDate: OPTIONAL_TEXT(16),
+    licenseNote: OPTIONAL_TEXT(500),
+    allowDownloadPrint: z.boolean().optional().default(false),
+    externalUrl: OPTIONAL_SAFE_URL,
+    diagramDefinition: OPTIONAL_TEXT(20000),
+    isClinicallyReviewed: z.boolean().optional().default(false),
+  })
+  .strict();
+
+export const createMonitoringEventSchema = z
+  .object({
+    sourceId: UUID.nullable().optional().default(null),
+    organizationId: UUID.nullable().optional().default(null),
+    specialtyId: UUID.nullable().optional().default(null),
+    eventType: z.string().trim().min(3).max(80),
+    impactLevel: z.enum(MONITORING_IMPACT_LEVELS),
+    title: z.string().trim().min(5).max(300),
+    summary: z.string().trim().min(10).max(2000),
+    externalReferenceUrl: OPTIONAL_SAFE_URL,
+    externalIdentifier: OPTIONAL_TEXT(120),
+    dedupKey: OPTIONAL_TEXT(180),
+  })
+  .strict();
+
+export const transitionMonitoringEventSchema = z
+  .object({
+    status: z.enum(MONITORING_EVENT_STATUSES),
+    resolutionNotes: OPTIONAL_TEXT(1500),
+  })
+  .strict();

@@ -21,8 +21,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("CLINBASE — Etapa 1.1 (Identidade, Temas, Urologia e Documentos Médicos)", () => {
-  it("preserva a estrutura taxonômica v1.2.1 (18 especialidades, 4 piloto, 6 categorias de busca, 8 módulos, 4 áreas documentais)", () => {
-    expect(INITIAL_SPECIALTIES).toHaveLength(18);
+  it("preserva a estrutura taxonômica (29 especialidades, 4 frentes iniciais, 6 categorias de busca, 8 módulos, 4 áreas documentais)", () => {
+    expect(INITIAL_SPECIALTIES).toHaveLength(29);
     const pilots = INITIAL_SPECIALTIES.filter((s) => s.isPilot).map(
       (s) => s.name,
     );
@@ -32,6 +32,16 @@ describe("CLINBASE — Etapa 1.1 (Identidade, Temas, Urologia e Documentos Médi
       "Emergência",
       "Urologia",
     ]);
+    expect(
+      INITIAL_SPECIALTIES.some(
+        (s) => s.slug === "oncologia" && s.isPilot === false,
+      ),
+    ).toBe(true);
+    expect(
+      INITIAL_SPECIALTIES.some(
+        (s) => s.slug === "anestesiologia" && s.isPilot === false,
+      ),
+    ).toBe(true);
     expect(SEARCH_CATEGORIES).toHaveLength(6);
     expect(PLATFORM_MODULES).toHaveLength(8);
     expect(MEDICAL_DOCUMENT_AREAS).toHaveLength(4);
