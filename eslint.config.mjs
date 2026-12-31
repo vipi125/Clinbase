@@ -12,6 +12,35 @@ const compat = new FlatCompat({
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "@/db/internal/verified-actor",
+                "@/db/internal/verified-actor*",
+                "**/db/internal/verified-actor",
+                "**/db/internal/verified-actor*",
+                "./internal/verified-actor",
+                "../internal/verified-actor",
+              ],
+              message:
+                "createServerVerifiedActorContext e restrito ao modulo de autenticacao (src/auth/** — getActorContext). Nao importar em rotas ou servicos comuns.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/db/actor.ts", "src/auth/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": "off",
+    },
+  },
+  {
     ignores: [
       ".next/**",
       ".open-next/**",

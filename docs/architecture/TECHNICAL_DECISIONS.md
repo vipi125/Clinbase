@@ -37,6 +37,10 @@
 | **Compatibilidade fina de `@opennextjs/cloudflare` + Better Auth + `pg` em `workerd`** | Média | Ajustes pontuais de polyfill/flags no bundle real do Worker | **Ainda pendente de validação prática:** será testado no **Bloco 1.2.1** e **Bloco 1.2.4** em `opennextjs-cloudflare preview` antes de qualquer homologação/produção |
 | **Siglas médicas ambíguas e impacto cruzado de medicamentos** | Alta | Erro de consulta ou divergência entre fármaco e prescrição | `exact_aliases` sem unicidade + `ON DELETE RESTRICT` + `editorial_impact_alerts` |
 
+### Restrições Operacionais da Proteção do Último Administrador (`public.profiles` — A1)
+- **Nível de isolamento obrigatório:** transações que alterem, anonimizem ou excluam administradores em `public.profiles` (incluindo exclusões em cascata via `auth.auth_users`) devem utilizar **`READ COMMITTED`** (padrão do PostgreSQL e de `withActorTransaction`/`withAuthTransaction`) — não utilizar `REPEATABLE READ`, sob risco de reutilização de snapshot anterior ao commit concorrente.
+- **Ordem de aquisição de locks:** não executar `SELECT ... FOR UPDATE` em `public.profiles` antes de adquirir o mecanismo de serialização do A1 (`trg_profiles_lock_admin_guard` / `pg_advisory_xact_lock`), evitando inversão de ordem de locks e deadlocks.
+
 ---
 
 ## 3. Análise de Riscos Regulatórios, Jurídicos e Clínicos
