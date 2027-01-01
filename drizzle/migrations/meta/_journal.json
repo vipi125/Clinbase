@@ -71,6 +71,13 @@
       "when": 1798765800000,
       "tag": "0009_monitoring_precision_and_system_actor",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798769400000,
+      "tag": "0010_pharmacology_official_catalog_and_ingestion",
+      "breakpoints": true
     }
   ]
 }

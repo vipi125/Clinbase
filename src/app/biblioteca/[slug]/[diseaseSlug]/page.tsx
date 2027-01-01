@@ -8,6 +8,8 @@ import {
   DISEASE_SECTION_LABELS,
   loadPublishedDiseaseChapterForCurrentActor,
 } from "@/services/library";
+import { SUS_COMPONENT_LABELS } from "@/services/evidence/constants";
+import { loadLinkedMedicationsForPublishedChapter } from "@/services/pharmacology";
 import { LibraryUnavailableState } from "@/components/library/LibraryUnavailableState";
 import { ChapterClaimCard } from "@/components/library/chapter/ChapterClaimCard";
 import { ChapterEvidenceSection } from "@/components/library/chapter/ChapterEvidenceSection";
@@ -120,6 +122,9 @@ export default async function DiseaseChapterPage({
   }
 
   const { chapter } = result;
+  const linkedMedications = await loadLinkedMedicationsForPublishedChapter(
+    chapter.diseaseId,
+  );
   const reviewedDateLabel = formatDatePtBr(chapter.lastReviewedAt);
   const publishedDateLabel = formatDatePtBr(chapter.publishedAt);
 
@@ -141,6 +146,9 @@ export default async function DiseaseChapterPage({
     })),
     ...(chapter.therapeuticLines.length > 0
       ? [{ id: "linhas-terapeuticas", label: "Linhas terapêuticas" }]
+      : []),
+    ...(linkedMedications.length > 0
+      ? [{ id: "farmacologia-relacionada", label: "Medicamentos relacionados" }]
       : []),
     ...(chapterLevelAppCount > 0
       ? [{ id: "aplicabilidade-brasileira", label: "Aplicabilidade brasileira" }]
@@ -365,6 +373,86 @@ export default async function DiseaseChapterPage({
 
           {/* Linhas terapeuticas estruturadas */}
           <ChapterTherapeuticLines lines={chapter.therapeuticLines} />
+
+          {/* Integracao explicita com Farmacologia Brasileira (principios ativos vinculados) */}
+          {linkedMedications.length > 0 && (
+            <section
+              id="farmacologia-relacionada"
+              aria-labelledby="farmacologia-relacionada-heading"
+              className="scroll-mt-20 space-y-3 border-t border-[var(--color-border-subtle)] pt-7"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <p className="font-mono text-[11px] font-semibold tracking-[0.12em] text-[var(--color-text-muted)] uppercase">
+                    Integração Farmacológica · RENAME / ANVISA
+                  </p>
+                  <h2
+                    id="farmacologia-relacionada-heading"
+                    className="font-[family-name:var(--font-display)] text-xl font-semibold tracking-tight text-[var(--color-brand-primary)]"
+                  >
+                    Medicamentos relacionados a este capítulo (
+                    {linkedMedications.length})
+                  </h2>
+                </div>
+                <Link
+                  href="/medicamentos"
+                  className="text-xs font-medium text-[var(--color-brand-accent)] hover:underline"
+                >
+                  Ver catálogo completo
+                </Link>
+              </div>
+
+              <div className="divide-y divide-[var(--color-border-subtle)] border-y border-[var(--color-border-subtle)]">
+                {linkedMedications.map((med) => (
+                  <div
+                    key={med.activeIngredientId}
+                    className="flex flex-wrap items-start justify-between gap-3 py-3 text-xs"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <Link
+                          href={`/medicamentos/${med.slug}`}
+                          className="text-sm font-semibold text-[var(--color-brand-primary)] hover:text-[var(--color-brand-accent)]"
+                        >
+                          {med.displayName}
+                        </Link>
+                        {med.sampleConcentrations.length > 0 && (
+                          <span className="tabular-clinical font-mono text-[11px] text-[var(--color-text-muted)]">
+                            {med.sampleConcentrations.join(" · ")}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[var(--color-text-secondary)]">
+                        {med.roleSummary}
+                      </p>
+                      <p className="text-[11px] text-[var(--color-text-muted)]">
+                        {med.renameComponents.length > 0
+                          ? `SUS/RENAME 2024: ${med.renameComponents.map((c) => SUS_COMPONENT_LABELS[c] ?? c).join(" / ")}`
+                          : "RENAME 2024: não identificado"}
+                        {med.sourceLocationNote
+                          ? ` · Fonte: ${med.sourceLocationNote}`
+                          : ""}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Link
+                        href={`/medicamentos/${med.slug}`}
+                        className="rounded border border-[var(--color-border-strong)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-brand-primary)] hover:border-[var(--color-brand-accent)]"
+                      >
+                        Ficha
+                      </Link>
+                      <Link
+                        href={`/prescricoes?medicamento=${encodeURIComponent(med.slug)}`}
+                        className="rounded border border-[var(--color-brand-accent)]/40 bg-[var(--color-brand-accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-brand-primary)] hover:border-[var(--color-brand-accent)]"
+                      >
+                        Prescrever
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Fontes, evidencias, aplicabilidade brasileira, algoritmos e referencias */}
           <ChapterEvidenceSection

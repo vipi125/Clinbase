@@ -371,6 +371,12 @@ export const medicationDosages = pgTable(
     frequency: text("frequency").notNull(),
     duration: text("duration"),
     notes: text("notes"),
+    activeIngredientId: uuid("active_ingredient_id"),
+    sourceId: uuid("source_id"),
+    sourceLocation: text("source_location"),
+    clinicalReviewStatus: text("clinical_review_status")
+      .notNull()
+      .default("unreviewed"),
   },
   (table) => [
     index("medication_dosages_medication_id_idx").on(table.medicationId),

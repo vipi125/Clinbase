@@ -24,6 +24,15 @@ interface PublishedChapterSearchHit {
   readonly icd10Codes: readonly string[];
 }
 
+interface PharmacologySearchHit {
+  readonly id: string;
+  readonly slug: string;
+  readonly displayName: string;
+  readonly sampleCommercialNames: readonly string[];
+  readonly presentationsCount: number;
+  readonly renameComponents: readonly string[];
+}
+
 function normalizeQuery(text: string): string {
   return text
     .normalize("NFD")
@@ -39,6 +48,9 @@ export function GlobalSearchDialog({ open, onClose }: GlobalSearchDialogProps) {
   const [query, setQuery] = useState("");
   const [publishedChapters, setPublishedChapters] = useState<
     readonly PublishedChapterSearchHit[]
+  >([]);
+  const [matchedMedications, setMatchedMedications] = useState<
+    readonly PharmacologySearchHit[]
   >([]);
   const [loadingChapters, setLoadingChapters] = useState(false);
 
@@ -62,18 +74,36 @@ export function GlobalSearchDialog({ open, onClose }: GlobalSearchDialogProps) {
     const timer = setTimeout(async () => {
       setLoadingChapters(true);
       try {
-        const res = await fetch(
-          `/api/library/search?q=${encodeURIComponent(query.trim())}&limit=6`,
-          { signal: controller.signal },
-        );
-        if (!res.ok) {
+        const trimmed = query.trim();
+        const [libRes, pharmaRes] = await Promise.all([
+          fetch(`/api/library/search?q=${encodeURIComponent(trimmed)}&limit=5`, {
+            signal: controller.signal,
+          }),
+          trimmed.length >= 2
+            ? fetch(
+                `/api/pharmacology/search?q=${encodeURIComponent(trimmed)}&limit=5`,
+                { signal: controller.signal },
+              )
+            : Promise.resolve(null),
+        ]);
+
+        if (libRes.ok) {
+          const data = (await libRes.json()) as {
+            chapters?: PublishedChapterSearchHit[];
+          };
+          setPublishedChapters(Array.isArray(data.chapters) ? data.chapters : []);
+        } else {
           setPublishedChapters([]);
-          return;
         }
-        const data = (await res.json()) as {
-          chapters?: PublishedChapterSearchHit[];
-        };
-        setPublishedChapters(Array.isArray(data.chapters) ? data.chapters : []);
+
+        if (pharmaRes && pharmaRes.ok) {
+          const pData = (await pharmaRes.json()) as {
+            items?: PharmacologySearchHit[];
+          };
+          setMatchedMedications(Array.isArray(pData.items) ? pData.items : []);
+        } else if (trimmed.length < 2) {
+          setMatchedMedications([]);
+        }
       } catch {
         // Degradacao silenciosa em testes ou offline: mantem filtro local de especialidades
       } finally {
@@ -188,7 +218,46 @@ export function GlobalSearchDialog({ open, onClose }: GlobalSearchDialogProps) {
         <div className="max-h-[min(64vh,440px)] overflow-y-auto px-2 py-3">
           {publishedChapters.length > 0 && (
             <div className="mb-3 border-b border-[var(--color-border-subtle)] pb-2.5">
+              {matchedMedications.length > 0 && (
+            <div className="mb-3 border-b border-[var(--color-border-subtle)] pb-2.5">
               <div className="mb-1.5 flex items-center justify-between px-2.5">
+                <p className="text-[11px] font-semibold tracking-wider text-[var(--color-brand-accent)] uppercase">
+                  Farmacologia Brasileira — Princípios ativos ({matchedMedications.length})
+                </p>
+                <span className="text-[11px] text-[var(--color-text-muted)]">
+                  ANVISA / CMED / RENAME
+                </span>
+              </div>
+              <ul className="divide-y divide-[var(--color-border-subtle)]/60">
+                {matchedMedications.map((med) => (
+                  <li key={med.id}>
+                    <Link
+                      href={`/medicamentos/${med.slug}`}
+                      onClick={handleClose}
+                      className="group flex items-center justify-between gap-3 rounded-lg px-2.5 py-2.5 transition-colors hover:bg-[var(--color-surface-canvas)]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-[var(--color-brand-primary)] group-hover:text-[var(--color-brand-accent)]">
+                          {med.displayName}
+                        </p>
+                        <p className="truncate text-xs text-[var(--color-text-muted)]">
+                          {med.sampleCommercialNames.slice(0, 3).join(", ")} ·{" "}
+                          {med.presentationsCount} apres.
+                          {med.renameComponents.length > 0 ? " · RENAME 2024" : ""}
+                        </p>
+                      </div>
+                      <ArrowRight
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--color-brand-accent)]"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="mb-1.5 flex items-center justify-between px-2.5">
                 <p className="text-[11px] font-semibold tracking-wider text-[var(--color-brand-accent)] uppercase">
                   Capítulos clínicos publicados ({publishedChapters.length})
                 </p>
@@ -226,6 +295,45 @@ export function GlobalSearchDialog({ open, onClose }: GlobalSearchDialogProps) {
             </div>
           )}
 
+          {matchedMedications.length > 0 && (
+            <div className="mb-3 border-b border-[var(--color-border-subtle)] pb-2.5">
+              <div className="mb-1.5 flex items-center justify-between px-2.5">
+                <p className="text-[11px] font-semibold tracking-wider text-[var(--color-brand-accent)] uppercase">
+                  Farmacologia Brasileira — Princípios ativos ({matchedMedications.length})
+                </p>
+                <span className="text-[11px] text-[var(--color-text-muted)]">
+                  ANVISA / CMED / RENAME
+                </span>
+              </div>
+              <ul className="divide-y divide-[var(--color-border-subtle)]/60">
+                {matchedMedications.map((med) => (
+                  <li key={med.id}>
+                    <Link
+                      href={`/medicamentos/${med.slug}`}
+                      onClick={handleClose}
+                      className="group flex items-center justify-between gap-3 rounded-lg px-2.5 py-2.5 transition-colors hover:bg-[var(--color-surface-canvas)]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-[var(--color-brand-primary)] group-hover:text-[var(--color-brand-accent)]">
+                          {med.displayName}
+                        </p>
+                        <p className="truncate text-xs text-[var(--color-text-muted)]">
+                          {med.sampleCommercialNames.slice(0, 3).join(", ")} ·{" "}
+                          {med.presentationsCount} apres.
+                          {med.renameComponents.length > 0 ? " · RENAME 2024" : ""}
+                        </p>
+                      </div>
+                      <ArrowRight
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--color-brand-accent)]"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div className="mb-1.5 flex items-center justify-between px-2.5">
             <p className="text-[11px] font-medium tracking-wider text-[var(--color-text-muted)] uppercase">
               {query.trim()
@@ -239,7 +347,9 @@ export function GlobalSearchDialog({ open, onClose }: GlobalSearchDialogProps) {
             </span>
           </div>
 
-          {matchedSpecialties.length === 0 && publishedChapters.length === 0 ? (
+          {matchedSpecialties.length === 0 &&
+          publishedChapters.length === 0 &&
+          matchedMedications.length === 0 ? (
             <div className="mx-2.5 my-3 rounded-lg border border-dashed border-[var(--color-border-subtle)] px-4 py-5 text-center text-xs leading-relaxed text-[var(--color-text-secondary)]">
               Nenhum capítulo publicado ou especialidade encontrado para{" "}
               <strong className="font-medium text-[var(--color-text-primary)]">

@@ -213,6 +213,15 @@ export const renameEntries = pgTable(
       .notNull()
       .default("pending_verification"),
     lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }),
+    activeIngredientId: uuid("active_ingredient_id"),
+    matchConfidence: text("match_confidence")
+      .notNull()
+      .default("strong_documentary_match"),
+    ingestionRunId: uuid("ingestion_run_id"),
+    dedupKey: text("dedup_key").unique(),
+    sourceProvenance: jsonb("source_provenance")
+      .$type<Record<string, unknown> | null>()
+      .default(null),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

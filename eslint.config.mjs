@@ -50,6 +50,7 @@ const eslintConfig = [
       "src/auth/actor-context.ts",
       "src/auth/internal/**/*.{ts,tsx}",
       "src/workers/scheduled-monitoring.ts",
+      "scripts/pharmacology/ingest-official-br.ts",
       "tests/**/*.{ts,tsx}",
     ],
     rules: {

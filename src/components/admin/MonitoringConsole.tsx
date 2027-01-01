@@ -200,6 +200,9 @@ export function MonitoringConsole({
   const [filterPeriodDays, setFilterPeriodDays] = useState("all");
   const [filterNationalOnly, setFilterNationalOnly] = useState(false);
   const [filterPharmacologyOnly, setFilterPharmacologyOnly] = useState(false);
+  const [filterPriorityOnly, setFilterPriorityOnly] = useState(false);
+  const [filterDuplicateTitleOnly, setFilterDuplicateTitleOnly] =
+    useState(false);
   const [filterSearch, setFilterSearch] = useState("");
   const [sortBy, setSortBy] = useState<"priority" | "recent">("priority");
 
@@ -234,6 +237,45 @@ export function MonitoringConsole({
     [events],
   );
 
+  // Agrupamento diagnostico por titulo normalizado entre alertas pendentes (ex.: preprint + publicado com DOIs distintos)
+  const pendingTitleCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const ev of events) {
+      if (CLOSED_STATUSES.has(ev.status)) continue;
+      const key = (ev.discoveredTitle ?? ev.title).trim().toLowerCase();
+      if (!key) continue;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [events]);
+
+  const triageSummary = useMemo(() => {
+    let pendingTotal = 0;
+    let highOrCritical = 0;
+    let lowOrInformative = 0;
+    let repeatedTitles = 0;
+    for (const ev of events) {
+      if (CLOSED_STATUSES.has(ev.status)) continue;
+      pendingTotal++;
+      if (ev.impactLevel === "critical" || ev.impactLevel === "high") {
+        highOrCritical++;
+      }
+      if (ev.impactLevel === "low" || ev.impactLevel === "informative") {
+        lowOrInformative++;
+      }
+      const key = (ev.discoveredTitle ?? ev.title).trim().toLowerCase();
+      if ((pendingTitleCounts.get(key) ?? 0) > 1) {
+        repeatedTitles++;
+      }
+    }
+    return {
+      pendingTotal,
+      highOrCritical,
+      lowOrInformative,
+      repeatedTitles,
+    };
+  }, [events, pendingTitleCounts]);
+
   const filteredEvents = useMemo(() => {
     const nowMs = Date.now();
     const periodNum =
@@ -264,6 +306,22 @@ export function MonitoringConsole({
       }
       if (filterPharmacologyOnly && !ev.pharmacologyImpact) {
         return false;
+      }
+      if (
+        filterPriorityOnly &&
+        (CLOSED_STATUSES.has(ev.status) ||
+          (ev.impactLevel !== "critical" && ev.impactLevel !== "high"))
+      ) {
+        return false;
+      }
+      if (filterDuplicateTitleOnly) {
+        const key = (ev.discoveredTitle ?? ev.title).trim().toLowerCase();
+        if (
+          CLOSED_STATUSES.has(ev.status) ||
+          (pendingTitleCounts.get(key) ?? 0) < 2
+        ) {
+          return false;
+        }
       }
       if (filterDiseaseId && !ev.impactedDiseaseIds.includes(filterDiseaseId)) {
         return false;
@@ -303,6 +361,9 @@ export function MonitoringConsole({
     filterStatus,
     filterNationalOnly,
     filterPharmacologyOnly,
+    filterPriorityOnly,
+    filterDuplicateTitleOnly,
+    pendingTitleCounts,
     filterDiseaseId,
     filterPeriodDays,
     filterSearch,
@@ -476,6 +537,8 @@ export function MonitoringConsole({
     setFilterPeriodDays("all");
     setFilterNationalOnly(false);
     setFilterPharmacologyOnly(false);
+    setFilterPriorityOnly(false);
+    setFilterDuplicateTitleOnly(false);
     setFilterSearch("");
   }
 
@@ -1097,6 +1160,48 @@ export function MonitoringConsole({
               </div>
             </div>
 
+            {/* Atalhos de priorizacao editorial (sem descarte automatico em massa) */}
+            <div className="flex flex-wrap items-center gap-2 border-y border-[var(--color-border-subtle)] py-2 text-[11px]">
+              <span className="font-mono text-[var(--color-text-muted)] uppercase">
+                Priorização rápida ({triageSummary.pendingTotal} pendentes):
+              </span>
+              <button
+                type="button"
+                aria-pressed={filterPriorityOnly}
+                onClick={() => {
+                  setFilterPriorityOnly((v) => !v);
+                  setFilterDuplicateTitleOnly(false);
+                }}
+                className={`rounded border px-2 py-0.5 font-medium transition-colors ${
+                  filterPriorityOnly
+                    ? "border-amber-700 bg-amber-100 text-amber-950 dark:border-amber-400 dark:bg-amber-950/60 dark:text-amber-100"
+                    : "border-[var(--color-border-strong)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+                }`}
+              >
+                Alta/Crítica ({triageSummary.highOrCritical})
+              </button>
+              {triageSummary.repeatedTitles > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={filterDuplicateTitleOnly}
+                  onClick={() => {
+                    setFilterDuplicateTitleOnly((v) => !v);
+                    setFilterPriorityOnly(false);
+                  }}
+                  className={`rounded border px-2 py-0.5 font-medium transition-colors ${
+                    filterDuplicateTitleOnly
+                      ? "border-[var(--color-brand-accent)] bg-[var(--color-brand-accent-soft)] text-[var(--color-brand-primary)]"
+                      : "border-[var(--color-border-strong)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+                  }`}
+                >
+                  Títulos repetidos — preprint/publicado ({triageSummary.repeatedTitles})
+                </button>
+              )}
+              <span className="text-[var(--color-text-muted)]">
+                Baixo/Informativo: {triageSummary.lowOrInformative} (triagem secundária)
+              </span>
+            </div>
+
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
               <input
                 type="search"
@@ -1234,6 +1339,11 @@ export function MonitoringConsole({
                   const history = details?.decisionHistory ?? [];
                   const isClosed =
                     ev.status === "resolved" || ev.status === "dismissed";
+                  const repeatedTitleCount = !CLOSED_STATUSES.has(ev.status)
+                    ? (pendingTitleCounts.get(
+                        (ev.discoveredTitle ?? ev.title).trim().toLowerCase(),
+                      ) ?? 0)
+                    : 0;
 
                   return (
                     <li key={ev.id} className="py-4">
@@ -1304,6 +1414,16 @@ export function MonitoringConsole({
                                   </span>
                                   <span className="font-medium text-amber-800 dark:text-amber-300">
                                     Farmacologia
+                                  </span>
+                                </>
+                              )}
+                              {repeatedTitleCount > 1 && (
+                                <>
+                                  <span aria-hidden="true" className="opacity-40">
+                                    ·
+                                  </span>
+                                  <span className="font-mono text-amber-800 dark:text-amber-300">
+                                    Título repetido ({repeatedTitleCount}x)
                                   </span>
                                 </>
                               )}
