@@ -45,7 +45,13 @@ const eslintConfig = [
     },
   },
   {
-    files: ["src/db/actor.ts", "src/auth/actor-context.ts", "src/auth/internal/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"],
+    files: [
+      "src/db/actor.ts",
+      "src/auth/actor-context.ts",
+      "src/auth/internal/**/*.{ts,tsx}",
+      "src/workers/scheduled-monitoring.ts",
+      "tests/**/*.{ts,tsx}",
+    ],
     rules: {
       "no-restricted-imports": "off",
     },

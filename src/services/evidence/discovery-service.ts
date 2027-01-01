@@ -5,7 +5,11 @@ export type DiscoveryProvider =
   | "pubmed"
   | "europepmc"
   | "clinicaltrials"
-  | "openalex";
+  | "openalex"
+  | "conitec_portal"
+  | "ms_rss"
+  | "anvisa_dados_abertos"
+  | "br_societies_openalex";
 
 export interface DiscoveredPublication {
   readonly provider: DiscoveryProvider;
@@ -31,6 +35,12 @@ export interface DiscoveredPublication {
   readonly isExpressionOfConcernFlag?: boolean;
   readonly isPreprintFlag?: boolean;
   readonly hasFullTextAvailable?: boolean;
+  /** Identificador de dataset/documento oficial nacional (ex.: ETag ANVISA, slug CONITEC). */
+  readonly officialDocumentId?: string | null;
+  /** Estagio nacional pre-classificado por conector brasileiro oficial (CONITEC/ANVISA/MS/Sociedade). */
+  readonly nationalStageHint?: string | null;
+  /** Indica se a descoberta afeta diretamente farmacologia / seguranca medicamentosa. */
+  readonly pharmacologySignal?: boolean;
   /**
    * Diferenciacao obrigatoria: descoberta bibliografica NAO equivale a verificacao
    * documental completa nem a revisao clinica.
@@ -443,6 +453,12 @@ export async function lookupCrossrefByDoi(
   return mapCrossrefWork(payload.message, doi);
 }
 
+function isPlausiblePublicationYear(year: number | null): boolean {
+  if (year === null) return true;
+  const maxYear = new Date().getUTCFullYear() + 1;
+  return year >= 1980 && year <= maxYear;
+}
+
 export async function searchCrossref(
   query: string,
   limit = 6,
@@ -451,10 +467,12 @@ export async function searchCrossref(
   const q = query.trim();
   if (!q) return [];
   const rows = Math.min(Math.max(limit, 1), 10);
-  const yearFilter = options.minPublicationYear
-    ? `&filter=from-pub-date:${options.minPublicationYear}-01-01`
-    : "";
-  const url = `https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=${rows}${yearFilter}&sort=published&order=desc`;
+  const maxYear = new Date().getUTCFullYear() + 1;
+  const filterParts: string[] = [`until-pub-date:${maxYear}-12-31`];
+  if (options.minPublicationYear) {
+    filterParts.unshift(`from-pub-date:${options.minPublicationYear}-01-01`);
+  }
+  const url = `https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=${rows}&filter=${filterParts.join(",")}&sort=relevance&order=desc`;
 
   const payload = await fetchJsonWithTimeout<{
     message?: { items?: CrossrefWorkMessage[] };
@@ -462,7 +480,10 @@ export async function searchCrossref(
 
   return (payload.message?.items ?? [])
     .map((item) => mapCrossrefWork(item))
-    .filter((item): item is DiscoveredPublication => item !== null);
+    .filter(
+      (item): item is DiscoveredPublication =>
+        item !== null && isPlausiblePublicationYear(item.publicationYear),
+    );
 }
 
 export async function searchEuropePmc(

@@ -3,7 +3,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
 import {
   assertValidActorContext,
-  type VerifiedActorContext,
+  type RuntimeActorContext,
 } from "./actor";
 import * as schema from "./schema";
 
@@ -151,7 +151,7 @@ export function resolveAuthConnectionString(
  * 5. Fecha o client em `finally` mesmo se `client.connect()` falhar.
  */
 export async function withActorTransaction<T>(
-  actor: VerifiedActorContext,
+  actor: RuntimeActorContext,
   callback: (tx: ClinbaseTx) => Promise<T>,
   options: RuntimeConnectionOptions = {},
 ): Promise<T> {

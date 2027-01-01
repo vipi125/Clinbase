@@ -304,6 +304,92 @@ export const MONITORING_IMPACT_PRIORITY_RANK: Readonly<
   informative: 1,
 };
 
+export const MONITORING_MATCH_CONFIDENCES = [
+  "direct_match",
+  "strong_clinical_match",
+  "probable_clinical_match",
+  "weak_thematic_match",
+  "uncertain_match",
+] as const;
+
+export type MonitoringMatchConfidence =
+  (typeof MONITORING_MATCH_CONFIDENCES)[number];
+
+export const MONITORING_MATCH_CONFIDENCE_LABELS: Readonly<
+  Record<MonitoringMatchConfidence, string>
+> = {
+  direct_match: "Correspondência direta",
+  strong_clinical_match: "Correspondência clínica forte",
+  probable_clinical_match: "Correspondência clínica provável",
+  weak_thematic_match: "Correspondência temática fraca",
+  uncertain_match: "Correspondência incerta",
+};
+
+export const MONITORING_EVIDENCE_TIERS = [
+  "guideline_consensus",
+  "official_protocol_regulatory",
+  "systematic_review_meta",
+  "randomized_trial",
+  "observational_study",
+  "preliminary_preprint",
+  "other",
+] as const;
+
+export type MonitoringEvidenceTier = (typeof MONITORING_EVIDENCE_TIERS)[number];
+
+export const MONITORING_EVIDENCE_TIER_LABELS: Readonly<
+  Record<MonitoringEvidenceTier, string>
+> = {
+  guideline_consensus: "Diretriz / Consenso de sociedade",
+  official_protocol_regulatory: "Protocolo oficial / Regulatório",
+  systematic_review_meta: "Revisão sistemática / Metanálise",
+  randomized_trial: "Ensaio clínico randomizado",
+  observational_study: "Estudo observacional",
+  preliminary_preprint: "Estudo preliminar / Preprint",
+  other: "Outro documento científico",
+};
+
+export const MONITORING_NATIONAL_STAGES = [
+  "new_pcdt",
+  "pcdt_update",
+  "public_consultation",
+  "preliminary_report",
+  "final_report",
+  "incorporation_recommendation",
+  "incorporation_decision",
+  "non_incorporation_decision",
+  "access_criteria_change",
+  "anvisa_registration",
+  "anvisa_indication_label_change",
+  "anvisa_restriction",
+  "anvisa_pharmacovigilance",
+  "brazilian_society_guideline",
+  "ms_official_communication",
+] as const;
+
+export type MonitoringNationalStage =
+  (typeof MONITORING_NATIONAL_STAGES)[number];
+
+export const MONITORING_NATIONAL_STAGE_LABELS: Readonly<
+  Record<MonitoringNationalStage, string>
+> = {
+  new_pcdt: "Novo PCDT",
+  pcdt_update: "Atualização de PCDT",
+  public_consultation: "Consulta pública (não é decisão final)",
+  preliminary_report: "Relatório preliminar CONITEC (não definitivo)",
+  final_report: "Relatório final CONITEC",
+  incorporation_recommendation: "Recomendação de incorporação CONITEC",
+  incorporation_decision: "Decisão oficial de incorporação ao SUS",
+  non_incorporation_decision: "Decisão oficial de não incorporação ao SUS",
+  access_criteria_change: "Alteração de critérios de acesso / dispensação",
+  anvisa_registration: "Registro sanitário ANVISA (≠ incorporação SUS)",
+  anvisa_indication_label_change: "Alteração de bula / indicação ANVISA",
+  anvisa_restriction: "Restrição de uso / prescrição ANVISA",
+  anvisa_pharmacovigilance: "Farmacovigilância / VigiMed ANVISA",
+  brazilian_society_guideline: "Diretriz / consenso de sociedade brasileira",
+  ms_official_communication: "Comunicado clínico Ministério da Saúde",
+};
+
 export const LOCATION_PRECISIONS = ["exact", "partial", "unverified"] as const;
 export type LocationPrecision = (typeof LOCATION_PRECISIONS)[number];
 

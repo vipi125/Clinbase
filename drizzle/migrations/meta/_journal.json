@@ -64,6 +64,13 @@
       "when": 1798762200000,
       "tag": "0008_continuous_scientific_monitoring",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798765800000,
+      "tag": "0009_monitoring_precision_and_system_actor",
+      "breakpoints": true
     }
   ]
 }

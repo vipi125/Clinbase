@@ -127,3 +127,11 @@ Executada em **5 blocos pequenos e verificáveis**:
 - [x] Motor determinístico de correspondência explicável (organizações, especialidades, fontes anteriores, capítulos e claims), comparação de versões e diferenciação Brasil × Internacional.
 - [x] Painel `/admin/monitoramento` com indicadores reais, filtros, detalhamento completo, triagem auditável e execução manual sob demanda.
 - [ ] Agendamento recorrente futuro via Cloudflare Cron Triggers (`wrangler.jsonc` `triggers.crons` + ator de sistema dedicado) ao provisionar `staging`/`production`.
+
+### Etapa 7 — Expansão da Inteligência Científica e Cobertura Nacional (concluída em `dev`)
+- [x] Migração `0009_monitoring_precision_and_system_actor.sql` (`match_confidence`, `evidence_tier`, `national_stage`, `pharmacology_impact` e RLS de menor privilégio para `system_monitor`).
+- [x] Matriz real das 29 especialidades e taxonomia clínica de 68 clusters estáveis com sinônimos PT/EN, intervenções/fármacos e termos de exclusão contra falsos positivos.
+- [x] Conectores nacionais legítimos (`conitec_portal`, `ms_rss`, `anvisa_dados_abertos`, `br_societies_openalex`), classificação de estágios CONITEC/PCDT/ANVISA e sinalização de impacto farmacológico.
+- [x] Correspondência precisa com 5 níveis de confiança, seleção seletiva de claims e eliminação de datas futuras corrompidas no Crossref.
+- [x] Handler agendado `src/workers/scheduled-monitoring.ts` (ator `system_monitor`, rotação controlada por lote, travado por padrão até habilitação em `staging`/`production`).
+- [x] Matriz de cobertura das 29 especialidades e Visão Nacional BR integradas em `/admin/monitoramento`.

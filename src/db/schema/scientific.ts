@@ -520,6 +520,12 @@ export const scientificMonitoringEvents = pgTable(
     comparisonAvailability: text("comparison_availability")
       .notNull()
       .default("metadata_only"),
+    matchConfidence: text("match_confidence")
+      .notNull()
+      .default("uncertain_match"),
+    evidenceTier: text("evidence_tier").notNull().default("other"),
+    nationalStage: text("national_stage"),
+    pharmacologyImpact: boolean("pharmacology_impact").notNull().default(false),
     assignedTo: text("assigned_to").references(() => profiles.id, {
       onDelete: "restrict",
     }),

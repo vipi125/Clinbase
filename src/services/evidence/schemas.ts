@@ -336,6 +336,10 @@ export const MONITORING_SCAN_PROVIDERS = [
   "crossref",
   "openalex",
   "clinicaltrials",
+  "conitec_portal",
+  "ms_rss",
+  "anvisa_dados_abertos",
+  "br_societies_openalex",
 ] as const;
 
 export const runMonitoringScanSchema = z
@@ -343,15 +347,15 @@ export const runMonitoringScanSchema = z
     providers: z
       .array(z.enum(MONITORING_SCAN_PROVIDERS))
       .min(1, "Selecione ao menos um provedor de descoberta.")
-      .max(5)
-      .default(["europepmc", "crossref"]),
+      .max(9)
+      .default(["europepmc", "crossref", "conitec_portal", "anvisa_dados_abertos"]),
     specialtyId: UUID.nullable().optional().default(null),
     organizationId: UUID.nullable().optional().default(null),
     customQuery: OPTIONAL_TEXT(180),
     maxPerProvider: z.number().int().min(1).max(10).default(5),
     includeRetractionAudit: z.boolean().optional().default(true),
     triggerMode: z
-      .enum(["manual", "retraction_audit"])
+      .enum(["manual", "scheduled", "retraction_audit"])
       .optional()
       .default("manual"),
   })

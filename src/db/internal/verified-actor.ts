@@ -36,9 +36,20 @@ export interface AuthenticatedActorContext {
   readonly role: AuthenticatedActorRole;
 }
 
+export interface SystemMonitorActorContext {
+  readonly [VERIFIED_ACTOR_BRAND]: true;
+  readonly kind: "system_monitor";
+  readonly actorId: null;
+  readonly role: "system_monitor";
+}
+
 export type VerifiedActorContext =
   | AnonymousActorContext
   | AuthenticatedActorContext;
+
+export type RuntimeActorContext =
+  | VerifiedActorContext
+  | SystemMonitorActorContext;
 
 export const ANONYMOUS_ACTOR: AnonymousActorContext = Object.freeze({
   [VERIFIED_ACTOR_BRAND]: true as const,
@@ -46,6 +57,20 @@ export const ANONYMOUS_ACTOR: AnonymousActorContext = Object.freeze({
   actorId: null,
   role: "anon" as const,
 });
+
+/**
+ * Ator de sistema dedicado para execucao agendada de monitoramento cientifico
+ * (Cloudflare Cron Triggers). Nunca reutiliza identidade humana; submetido a
+ * politicas RLS estritas de leitura de catalogo + escrita restrita em runs/events.
+ */
+export function createSystemMonitorActorContext(): SystemMonitorActorContext {
+  return Object.freeze({
+    [VERIFIED_ACTOR_BRAND]: true as const,
+    kind: "system_monitor" as const,
+    actorId: null,
+    role: "system_monitor" as const,
+  });
+}
 
 export function isValidDatabaseActorRole(
   value: string,

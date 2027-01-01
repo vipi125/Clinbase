@@ -1,10 +1,13 @@
 import { asc, desc, eq, inArray, sql } from "drizzle-orm";
-import type { AuthenticatedActorContext } from "@/db/actor";
+import type {
+  AuthenticatedActorContext,
+  SystemMonitorActorContext,
+} from "@/db/actor";
 import {
   withActorTransaction,
   type RuntimeConnectionOptions,
 } from "@/db/runtime";
-import { diseases, specialties } from "@/db/schema/clinical";
+import { diseases, medications, specialties } from "@/db/schema/clinical";
 import {
   auditLogs,
   contentSources,
@@ -31,11 +34,20 @@ import {
   REVIEWER_ROLES,
 } from "@/services/admin/guard";
 import {
+  fetchAnvisaOpenDataChanges,
+  fetchConitecUpdates,
+  fetchMinisterioSaudeRss,
+  searchBrazilianMedicalSocieties,
+} from "./brazilian-discovery-service";
+import {
   MONITORING_IMPACT_PRIORITY_RANK,
   type ComparisonAvailability,
   type MonitoringDocumentType,
+  type MonitoringEvidenceTier,
   type MonitoringEventStatus,
   type MonitoringImpactLevel,
+  type MonitoringMatchConfidence,
+  type MonitoringNationalStage,
   type SourceScope,
   type SourceVerificationStatus,
 } from "./constants";
@@ -60,6 +72,14 @@ import {
   runMonitoringScanSchema,
   transitionMonitoringEventSchema,
 } from "./schemas";
+import {
+  getClustersForSpecialty,
+  getSpecialtyMonitoringProfile,
+} from "./specialty-taxonomy";
+
+export type MonitoringExecutionActor =
+  | AuthenticatedActorContext
+  | SystemMonitorActorContext;
 
 export interface EnrichedMonitoringChapterRef {
   readonly id: string;
@@ -92,6 +112,10 @@ export interface EnrichedMonitoringEventItem {
   readonly specialtyName: string | null;
   readonly discoveryProvider: string | null;
   readonly documentType: MonitoringDocumentType | null;
+  readonly evidenceTier: MonitoringEvidenceTier;
+  readonly matchConfidence: MonitoringMatchConfidence;
+  readonly nationalStage: MonitoringNationalStage | null;
+  readonly pharmacologyImpact: boolean;
   readonly eventType: string;
   readonly impactLevel: MonitoringImpactLevel;
   readonly status: MonitoringEventStatus;
@@ -138,6 +162,27 @@ export interface MonitoringRunSummaryItem {
   readonly finishedAt: string | null;
 }
 
+export interface SpecialtyCoverageMatrixRow {
+  readonly specialtyId: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly nationalOrgCount: number;
+  readonly internationalOrgCount: number;
+  readonly activeSourcesCount: number;
+  readonly chaptersCount: number;
+  readonly chapterNames: readonly string[];
+  readonly claimsCount: number;
+  readonly clustersCount: number;
+  readonly clusterLabels: readonly string[];
+  readonly searchQueryConfigured: string | null;
+  readonly brazilianJournals: readonly string[];
+  readonly eventsCount: number;
+  readonly openAlertsCount: number;
+  readonly lastSuccessfulRunAt: string | null;
+  readonly coverageStatus: "verified_active" | "configured_untested" | "partial_gaps";
+  readonly gaps: readonly string[];
+}
+
 export interface ContinuousMonitoringSummary {
   readonly newAlerts: number;
   readonly awaitingDecision: number;
@@ -150,12 +195,25 @@ export interface ContinuousMonitoringSummary {
   readonly impactedClaimsCount: number;
   readonly resolvedAlerts: number;
   readonly claimsWithoutLinks: number;
+  // Indicadores de cobertura cientifica (Etapa 7)
+  readonly totalSpecialties: number;
+  readonly configuredSpecialties: number;
+  readonly testedSpecialties: number;
+  readonly monitoredOrganizations: number;
+  readonly activeSourcesCount: number;
+  readonly operationalProvidersCount: number;
+  readonly lastSuccessfulRunAt: string | null;
+  readonly totalDiscoveredDocuments: number;
+  readonly nationalAlertsCount: number;
+  readonly pharmacologyAlertsCount: number;
+  readonly failedRunsCount: number;
 }
 
 export interface ContinuousMonitoringDashboardResult {
   readonly events: readonly EnrichedMonitoringEventItem[];
   readonly summary: ContinuousMonitoringSummary;
   readonly runs: readonly MonitoringRunSummaryItem[];
+  readonly specialtyCoverageMatrix: readonly SpecialtyCoverageMatrixRow[];
   readonly filterOptions: {
     readonly specialties: readonly { id: string; name: string; slug: string }[];
     readonly organizations: readonly { id: string; name: string; acronym: string | null }[];
@@ -169,6 +227,9 @@ export interface ContinuousMonitoringFilters {
   readonly documentType?: string;
   readonly impactLevel?: MonitoringImpactLevel;
   readonly status?: MonitoringEventStatus;
+  readonly matchConfidence?: MonitoringMatchConfidence;
+  readonly nationalOnly?: boolean;
+  readonly pharmacologyOnly?: boolean;
   readonly diseaseId?: string;
   readonly periodDays?: number;
   readonly search?: string;
@@ -195,6 +256,30 @@ function assertEditorial(actor: AuthenticatedActorContext): void {
       "Permissão editorial insuficiente para acessar o monitoramento científico.",
     );
   }
+}
+
+function assertCanExecuteMonitoring(
+  actor: MonitoringExecutionActor,
+  triggerMode: "manual" | "scheduled" | "retraction_audit",
+): void {
+  if (actor.kind === "system_monitor") {
+    if (triggerMode !== "scheduled") {
+      throw new AdminServiceError(
+        403,
+        "FORBIDDEN_SYSTEM_MONITOR_MODE",
+        "Ator de sistema 'system_monitor' só pode executar varreduras em modo 'scheduled'.",
+      );
+    }
+    return;
+  }
+  if (triggerMode === "scheduled") {
+    throw new AdminServiceError(
+      403,
+      "FORBIDDEN_HUMAN_SCHEDULED",
+      "Execuções agendadas devem utilizar exclusivamente o ator de sistema dedicado 'system_monitor'.",
+    );
+  }
+  assertEditorial(actor);
 }
 
 const CLOSED_STATUSES = new Set<MonitoringEventStatus>([
@@ -247,17 +332,17 @@ export async function listContinuousMonitoringDashboard(
   return withActorTransaction(
     actor,
     async (tx) => {
-      // Execucao sequencial na mesma conexao pg.Client (evita DeprecationWarning do pg@9)
+      // Execucao sequencial na mesma conexao pg.Client (compativel com pg@8 e pg@9)
       const allEventRows = await tx
         .select()
         .from(scientificMonitoringEvents)
         .orderBy(desc(scientificMonitoringEvents.detectedAt))
-        .limit(200);
+        .limit(250);
       const runRows = await tx
         .select()
         .from(scientificMonitoringRuns)
         .orderBy(desc(scientificMonitoringRuns.startedAt))
-        .limit(12);
+        .limit(20);
       const spRows = await tx
         .select({
           id: specialties.id,
@@ -266,16 +351,23 @@ export async function listContinuousMonitoringDashboard(
         })
         .from(specialties)
         .where(eq(specialties.isActive, true))
-        .orderBy(asc(specialties.name));
+        .orderBy(asc(specialties.sortOrder), asc(specialties.name));
       const orgRows = await tx
         .select({
           id: sourceOrganizations.id,
           name: sourceOrganizations.name,
           acronym: sourceOrganizations.acronym,
+          scope: sourceOrganizations.scope,
         })
         .from(sourceOrganizations)
         .where(eq(sourceOrganizations.isActive, true))
         .orderBy(asc(sourceOrganizations.name));
+      const orgSpRows = await tx
+        .select({
+          organizationId: sourceOrganizationSpecialties.organizationId,
+          specialtyId: sourceOrganizationSpecialties.specialtyId,
+        })
+        .from(sourceOrganizationSpecialties);
       const diseaseRows = await tx
         .select({
           id: diseases.id,
@@ -293,8 +385,16 @@ export async function listContinuousMonitoringDashboard(
           title: sources.title,
           institution: sources.institution,
           organizationId: sources.organizationId,
+          isActive: sources.isActive,
         })
         .from(sources);
+      const contentSrcRows = await tx
+        .select({
+          entityId: contentSources.entityId,
+          sourceId: contentSources.sourceId,
+        })
+        .from(contentSources)
+        .where(eq(contentSources.entityType, "disease"));
       const claimRows = await tx
         .select({
           id: clinicalClaims.id,
@@ -327,6 +427,7 @@ export async function listContinuousMonitoringDashboard(
         .where(eq(contentVersions.entityType, "disease"));
       const srcStatsArr = await tx
         .select({
+          activeSources: sql<number>`count(*) FILTER (WHERE ${sources.isActive} = true)::int`,
           failedSources: sql<number>`count(*) FILTER (WHERE ${sources.verificationStatus} = 'verification_failed')::int`,
           retractedSources: sql<number>`count(*) FILTER (WHERE ${sources.verificationStatus} = 'retracted')::int`,
           supersededSources: sql<number>`count(*) FILTER (WHERE ${sources.verificationStatus} IN ('superseded', 'corrected'))::int`,
@@ -382,7 +483,7 @@ export async function listContinuousMonitoringDashboard(
         claimIdsBySource.set(lk.sourceId, list);
       }
 
-      // Enriquecimento unificado (novos eventos + eventos legados da Etapa 5.1/5.2)
+      // Enriquecimento unificado
       const enrichedAll: EnrichedMonitoringEventItem[] = allEventRows.map((row) => {
         const impactedDiseaseIds = Array.isArray(row.impactedDiseaseIds)
           ? row.impactedDiseaseIds
@@ -390,12 +491,10 @@ export async function listContinuousMonitoringDashboard(
         const storedClaimIds = Array.isArray(row.impactedClaimIds)
           ? row.impactedClaimIds
           : [];
-
-        // Fallback seguro para eventos legados que ainda nao populavam impacted_claim_ids
         const effectiveClaimIds =
           storedClaimIds.length > 0
             ? storedClaimIds
-            : row.sourceId
+            : row.sourceId && !row.runId
               ? Array.from(new Set(claimIdsBySource.get(row.sourceId) ?? []))
               : [];
 
@@ -456,6 +555,14 @@ export async function listContinuousMonitoringDashboard(
           specialtyName: sp?.name ?? null,
           discoveryProvider: row.discoveryProvider ?? null,
           documentType: docType,
+          evidenceTier:
+            (row.evidenceTier as MonitoringEvidenceTier) ?? "other",
+          matchConfidence:
+            (row.matchConfidence as MonitoringMatchConfidence) ??
+            "uncertain_match",
+          nationalStage:
+            (row.nationalStage as MonitoringNationalStage | null) ?? null,
+          pharmacologyImpact: Boolean(row.pharmacologyImpact),
           eventType: row.eventType,
           impactLevel: row.impactLevel as MonitoringImpactLevel,
           status: row.status as MonitoringEventStatus,
@@ -490,13 +597,130 @@ export async function listContinuousMonitoringDashboard(
         };
       });
 
-      // Indicadores reais globais (sempre sobre o conjunto total persistido)
+      // Matriz REAL de cobertura cientifica das 29 especialidades
+      const orgsBySp = new Map<string, { nat: number; intl: number }>();
+      for (const link of orgSpRows) {
+        const org = orgById.get(link.organizationId);
+        if (!org) continue;
+        const curr = orgsBySp.get(link.specialtyId) ?? { nat: 0, intl: 0 };
+        if (org.scope === "national_br") curr.nat += 1;
+        else curr.intl += 1;
+        orgsBySp.set(link.specialtyId, curr);
+      }
+
+      const activeSourcesBySp = new Map<string, Set<string>>();
+      for (const cs of contentSrcRows) {
+        const dis = diseaseById.get(cs.entityId);
+        const src = srcById.get(cs.sourceId);
+        if (!dis || !src?.isActive) continue;
+        const set = activeSourcesBySp.get(dis.specialtyId) ?? new Set<string>();
+        set.add(cs.sourceId);
+        activeSourcesBySp.set(dis.specialtyId, set);
+      }
+
+      const successfulRuns = runRows.filter(
+        (r) => r.status === "completed" || r.status === "partial_failure",
+      );
+      const lastGlobalSuccessRunAt =
+        successfulRuns[0]?.finishedAt?.toISOString() ??
+        successfulRuns[0]?.startedAt?.toISOString() ??
+        null;
+
+      const specialtyCoverageMatrix: SpecialtyCoverageMatrixRow[] = spRows.map(
+        (sp) => {
+          const spOrgs = orgsBySp.get(sp.id) ?? { nat: 0, intl: 0 };
+          const spChapters = diseaseRows.filter((d) => d.specialtyId === sp.id);
+          const spChapterIds = new Set(spChapters.map((d) => d.id));
+          const spClaimsCount = claimRows.filter((c) =>
+            spChapterIds.has(c.diseaseId),
+          ).length;
+          const spClusters = getClustersForSpecialty(sp.slug);
+          const spProfile = getSpecialtyMonitoringProfile(sp.slug);
+          const spEvents = enrichedAll.filter(
+            (e) =>
+              e.specialtyId === sp.id ||
+              e.impactedDiseaseIds.some((dId) => spChapterIds.has(dId)),
+          );
+          const spOpenAlerts = spEvents.filter(
+            (e) => !CLOSED_STATUSES.has(e.status),
+          ).length;
+
+          // Verifica ultima execucao bem-sucedida que contemplou esta especialidade
+          const spRun = successfulRuns.find((r) => {
+            const scope = (r.scopeFilter ?? {}) as {
+              specialtyId?: string | null;
+              specialtyIds?: readonly string[];
+            };
+            if (scope.specialtyId === sp.id) return true;
+            if (Array.isArray(scope.specialtyIds) && scope.specialtyIds.includes(sp.id)) {
+              return true;
+            }
+            return spEvents.some((e) => e.runId === r.id);
+          });
+
+          const lastRunAt =
+            spRun?.finishedAt?.toISOString() ??
+            spRun?.startedAt?.toISOString() ??
+            null;
+
+          const activeSrcCount = activeSourcesBySp.get(sp.id)?.size ?? 0;
+          const gaps: string[] = [];
+          if (spOrgs.nat === 0) gaps.push("Sem sociedade nacional cadastrada");
+          if (spOrgs.intl === 0) gaps.push("Sem sociedade internacional cadastrada");
+          if (spClusters.length === 0) gaps.push("Sem clusters clínicos configurados");
+          if (!spProfile) gaps.push("Sem estratégia de busca dedicada");
+          if (activeSrcCount === 0) gaps.push("Sem fontes ativas vinculadas aos capítulos");
+          if (!lastRunAt) gaps.push("Ainda não executada em varredura dedicada");
+
+          const coverageStatus: SpecialtyCoverageMatrixRow["coverageStatus"] =
+            spClusters.length > 0 && spProfile && lastRunAt
+              ? "verified_active"
+              : spClusters.length > 0 && spProfile
+                ? "configured_untested"
+                : "partial_gaps";
+
+          return {
+            specialtyId: sp.id,
+            slug: sp.slug,
+            name: sp.name,
+            nationalOrgCount: spOrgs.nat,
+            internationalOrgCount: spOrgs.intl,
+            activeSourcesCount: activeSrcCount,
+            chaptersCount: spChapters.length,
+            chapterNames: spChapters.map((d) => d.name),
+            claimsCount: spClaimsCount,
+            clustersCount: spClusters.length,
+            clusterLabels: spClusters.map((c) => c.label),
+            searchQueryConfigured: spProfile?.primarySearchQuery ?? null,
+            brazilianJournals: spProfile?.brazilianJournals ?? [],
+            eventsCount: spEvents.length,
+            openAlertsCount: spOpenAlerts,
+            lastSuccessfulRunAt: lastRunAt,
+            coverageStatus,
+            gaps,
+          };
+        },
+      );
+
+      // Indicadores reais globais
       const openEvents = enrichedAll.filter((e) => !CLOSED_STATUSES.has(e.status));
       const uniqueImpactedChapters = new Set<string>();
       const uniqueImpactedClaims = new Set<string>();
       for (const e of openEvents) {
         for (const dId of e.impactedDiseaseIds) uniqueImpactedChapters.add(dId);
         for (const cId of e.impactedClaimIds) uniqueImpactedClaims.add(cId);
+      }
+
+      const operationalProvidersSet = new Set<string>();
+      let totalDiscoveredDocuments = 0;
+      for (const r of runRows) {
+        totalDiscoveredDocuments += r.discoveredCount;
+        const diags = Array.isArray(r.providerDiagnostics)
+          ? r.providerDiagnostics
+          : [];
+        for (const d of diags) {
+          if (d.status === "ok") operationalProvidersSet.add(d.provider);
+        }
       }
 
       const srcStats = srcStatsArr[0];
@@ -516,9 +740,35 @@ export async function listContinuousMonitoringDashboard(
           (e) => e.status === "resolved" || e.status === "no_content_change",
         ).length,
         claimsWithoutLinks: Number(unlinkedClaimsArr[0]?.total ?? 0),
+        totalSpecialties: specialtyCoverageMatrix.length,
+        configuredSpecialties: specialtyCoverageMatrix.filter(
+          (s) => s.coverageStatus !== "partial_gaps",
+        ).length,
+        testedSpecialties: specialtyCoverageMatrix.filter(
+          (s) => s.coverageStatus === "verified_active",
+        ).length,
+        monitoredOrganizations: orgRows.length,
+        activeSourcesCount: Number(srcStats?.activeSources ?? 0),
+        operationalProvidersCount: operationalProvidersSet.size,
+        lastSuccessfulRunAt: lastGlobalSuccessRunAt,
+        totalDiscoveredDocuments,
+        nationalAlertsCount: enrichedAll.filter(
+          (e) =>
+            Boolean(e.nationalStage) ||
+            e.documentType === "brazilian_protocol_update" ||
+            e.discoveryProvider === "conitec_portal" ||
+            e.discoveryProvider === "ms_rss" ||
+            e.discoveryProvider === "anvisa_dados_abertos" ||
+            e.discoveryProvider === "br_societies_openalex",
+        ).length,
+        pharmacologyAlertsCount: enrichedAll.filter((e) => e.pharmacologyImpact)
+          .length,
+        failedRunsCount: runRows.filter(
+          (r) => r.status === "failed" || r.status === "partial_failure",
+        ).length,
       };
 
-      // Aplicar filtros selecionados pelo editor
+      // Aplicar filtros selecionados
       const nowMs = Date.now();
       let filtered = enrichedAll.filter((ev) => {
         if (filters.specialtyId && ev.specialtyId !== filters.specialtyId) {
@@ -537,6 +787,25 @@ export async function listContinuousMonitoringDashboard(
           return false;
         }
         if (filters.status && ev.status !== filters.status) {
+          return false;
+        }
+        if (
+          filters.matchConfidence &&
+          ev.matchConfidence !== filters.matchConfidence
+        ) {
+          return false;
+        }
+        if (filters.nationalOnly) {
+          const isNat =
+            Boolean(ev.nationalStage) ||
+            ev.documentType === "brazilian_protocol_update" ||
+            ev.discoveryProvider === "conitec_portal" ||
+            ev.discoveryProvider === "ms_rss" ||
+            ev.discoveryProvider === "anvisa_dados_abertos" ||
+            ev.discoveryProvider === "br_societies_openalex";
+          if (!isNat) return false;
+        }
+        if (filters.pharmacologyOnly && !ev.pharmacologyImpact) {
           return false;
         }
         if (
@@ -585,7 +854,9 @@ export async function listContinuousMonitoringDashboard(
           triggeredBy: r.triggeredBy ?? null,
           triggeredByName: r.triggeredBy
             ? (profileNameById.get(r.triggeredBy) ?? null)
-            : null,
+            : r.triggerMode === "scheduled"
+              ? "Monitoramento agendado (system_monitor)"
+              : null,
           providers: Array.isArray(r.providers) ? r.providers : [],
           scopeFilter: (r.scopeFilter ?? {}) as Record<string, unknown>,
           status: r.status,
@@ -599,9 +870,14 @@ export async function listContinuousMonitoringDashboard(
           startedAt: r.startedAt.toISOString(),
           finishedAt: r.finishedAt ? r.finishedAt.toISOString() : null,
         })),
+        specialtyCoverageMatrix,
         filterOptions: {
           specialties: spRows,
-          organizations: orgRows,
+          organizations: orgRows.map((o) => ({
+            id: o.id,
+            name: o.name,
+            acronym: o.acronym,
+          })),
           chapters: diseaseRows.map((d) => ({
             id: d.id,
             name: d.name,
@@ -634,25 +910,33 @@ function buildSearchQueriesForScope(params: {
     return [params.customQuery];
   }
 
+  if (params.selectedSpecialty) {
+    const profile = getSpecialtyMonitoringProfile(params.selectedSpecialty.slug);
+    const clusters = getClustersForSpecialty(params.selectedSpecialty.slug);
+    const queries: string[] = [];
+    if (profile) queries.push(profile.primarySearchQuery);
+    if (clusters[0]) queries.push(clusters[0].searchQuery);
+    if (queries.length > 0) return queries.slice(0, 2);
+
+    const firstDisease = params.specialtyDiseases[0]?.name;
+    return [
+      firstDisease
+        ? `"${firstDisease}" AND (guideline OR consensus)`
+        : `"${params.selectedSpecialty.name}" clinical guideline`,
+    ];
+  }
+
   if (params.selectedOrganization) {
     const label =
       params.selectedOrganization.acronym ?? params.selectedOrganization.name;
-    return [`${label} clinical practice guideline update`];
+    return [`"${label}" AND ("clinical practice guideline" OR "consensus" OR "update")`];
   }
 
-  if (params.selectedSpecialty) {
-    const firstDisease = params.specialtyDiseases[0]?.name;
-    if (firstDisease) {
-      return [`${firstDisease} guideline update`];
-    }
-    return [`${params.selectedSpecialty.name} clinical guideline`];
-  }
-
-  // Varredura padrao controlada (maximo 3 consultas de alta relevancia clinica sobre capitulos nucleares)
+  // Varredura padrao balanceada cobrindo diretrizes de alto impacto
   return [
-    "heart failure reduced ejection fraction guideline ESC AHA ACC",
-    "chronic obstructive pulmonary disease GOLD guideline update",
-    "community-acquired pneumonia guideline ATS IDSA",
+    '("heart failure" OR "acute coronary syndrome") AND ("practice guideline" OR "focused update")',
+    '("chronic obstructive pulmonary disease" OR "community-acquired pneumonia") AND (GOLD OR ATS OR IDSA OR guideline)',
+    '("type 2 diabetes" OR "chronic kidney disease" OR "acute ischemic stroke") AND (ADA OR KDIGO OR AHA OR guideline)',
   ];
 }
 
@@ -660,6 +944,8 @@ async function runSingleProviderQuery(
   provider: DiscoveryProvider,
   query: string,
   limit: number,
+  specialtySlug: string | null,
+  customQuery: string | null,
   fetchOptions: DiscoveryFetchOptions,
 ): Promise<readonly DiscoveredPublication[]> {
   switch (provider) {
@@ -673,26 +959,42 @@ async function runSingleProviderQuery(
       return searchOpenAlex(query, limit, fetchOptions);
     case "clinicaltrials":
       return searchClinicalTrials(query, limit, fetchOptions);
+    case "conitec_portal":
+      return fetchConitecUpdates(limit, fetchOptions);
+    case "ms_rss":
+      return fetchMinisterioSaudeRss(limit, fetchOptions);
+    case "anvisa_dados_abertos":
+      return fetchAnvisaOpenDataChanges(fetchOptions);
+    case "br_societies_openalex":
+      return searchBrazilianMedicalSocieties(
+        specialtySlug,
+        customQuery,
+        limit,
+        fetchOptions,
+      );
   }
 }
 
+const SINGLE_SHOT_PROVIDERS = new Set<DiscoveryProvider>([
+  "conitec_portal",
+  "ms_rss",
+  "anvisa_dados_abertos",
+  "br_societies_openalex",
+]);
+
 /**
- * Executa uma varredura real, controlada e idempotente de monitoramento cientifico:
- * 1. Abre registro auditavel em scientific_monitoring_runs.
- * 2. Consulta os provedores selecionados com timeout, retry limitado e protecao SSRF.
- * 3. Executa auditoria de retratacao/substituicao de fontes cadastradas (opcional).
- * 4. Deduplica, relaciona ao catalogo (organizacoes, fontes, capitulos, claims, Brasil/SUS).
- * 5. Persiste alertas de forma idempotente sem alterar snapshots nem conteudo publicado.
+ * Executa uma varredura real, controlada e idempotente de monitoramento cientifico
+ * (internacional + fontes oficiais brasileiras + auditoria de retratacoes Crossref).
+ * Aceita editor/reviewer/admin (manual) ou system_monitor (scheduled).
  */
 export async function executeScientificMonitoringRun(
-  actor: AuthenticatedActorContext,
+  actor: MonitoringExecutionActor,
   rawInput: unknown,
   options: RuntimeConnectionOptions & {
     readonly fetchImpl?: typeof fetch;
     readonly timeoutMs?: number;
   } = {},
 ): Promise<ExecuteMonitoringRunResult> {
-  assertEditorial(actor);
   const parsed = runMonitoringScanSchema.safeParse(rawInput ?? {});
   if (!parsed.success) {
     throw new AdminServiceError(
@@ -702,6 +1004,8 @@ export async function executeScientificMonitoringRun(
     );
   }
   const input = parsed.data;
+  assertCanExecuteMonitoring(actor, input.triggerMode);
+
   const runtimeEnv = await resolveAdminRuntimeEnv(options.env);
 
   // Fase 1: abrir run e carregar snapshot do catalogo em transacao RLS segura
@@ -712,7 +1016,7 @@ export async function executeScientificMonitoringRun(
         .insert(scientificMonitoringRuns)
         .values({
           triggerMode: input.triggerMode,
-          triggeredBy: actor.actorId,
+          triggeredBy: actor.kind === "authenticated" ? actor.actorId : null,
           providers: [...input.providers],
           scopeFilter: {
             specialtyId: input.specialtyId,
@@ -798,6 +1102,10 @@ export async function executeScientificMonitoringRun(
         .select({ entityId: contentVersions.entityId })
         .from(contentVersions)
         .where(eq(contentVersions.entityType, "disease"));
+      const medRows = await tx
+        .select({ dcbName: medications.dcbName })
+        .from(medications)
+        .limit(500);
 
       const spById = new Map(spRows.map((s) => [s.id, s]));
       const publishedSet = new Set(versionRows.map((v) => v.entityId));
@@ -830,7 +1138,6 @@ export async function executeScientificMonitoringRun(
 
       const diseaseById = new Map(diseaseRows.map((d) => [d.id, d]));
 
-      // Adiciona tambem diseaseId das claims ligadas a fonte
       for (const claim of claimRows) {
         for (const sId of claimSourceMap.get(claim.id) ?? []) {
           const dSet = sourceDiseaseMap.get(sId) ?? new Set<string>();
@@ -873,6 +1180,7 @@ export async function executeScientificMonitoringRun(
           slug: d.slug,
           name: d.name,
           specialtyId: d.specialtyId,
+          specialtySlug: spById.get(d.specialtyId)?.slug ?? "",
           specialtyName: spById.get(d.specialtyId)?.name ?? "Especialidade",
           editorialStatus: d.editorialStatus,
           hasPublishedSnapshot:
@@ -906,6 +1214,9 @@ export async function executeScientificMonitoringRun(
           divergenceSummary: a.divergenceSummary ?? null,
           nationalSourceId: a.nationalSourceId ?? null,
         })),
+        activeMedicationNames: medRows
+          .map((m) => m.dcbName)
+          .filter((name): name is string => Boolean(name)),
       };
 
       return { runId: runRow.id, catalog };
@@ -917,7 +1228,7 @@ export async function executeScientificMonitoringRun(
     },
   );
 
-  // Fase 2: consultas externas controladas (fora da transacao SQL para nao prender conexao!)
+  // Fase 2: consultas externas controladas (fora da transacao SQL)
   const selectedOrg = input.organizationId
     ? phase1.catalog.organizations.find((o) => o.id === input.organizationId) ??
       null
@@ -938,7 +1249,7 @@ export async function executeScientificMonitoringRun(
 
   const fetchOptions: DiscoveryFetchOptions = {
     fetchImpl: options.fetchImpl,
-    timeoutMs: options.timeoutMs ?? 8000,
+    timeoutMs: options.timeoutMs ?? 9000,
     maxRetries: 1,
     minPublicationYear: input.customQuery ? undefined : 2025,
   };
@@ -953,12 +1264,18 @@ export async function executeScientificMonitoringRun(
       let providerStatus: MonitoringProviderDiagnostic["status"] = "ok";
       let errorMsg: string | null = null;
 
-      for (const query of queries) {
+      const queriesForProvider = SINGLE_SHOT_PROVIDERS.has(provider)
+        ? [queries[0] ?? ""]
+        : queries;
+
+      for (const query of queriesForProvider) {
         try {
           const items = await runSingleProviderQuery(
             provider,
             query,
             input.maxPerProvider,
+            selectedSp?.slug ?? null,
+            input.customQuery ?? null,
             fetchOptions,
           );
           allDiscovered.push(...items);
@@ -1040,7 +1357,7 @@ export async function executeScientificMonitoringRun(
     });
   }
 
-  // Deduplicacao em memoria + analise de impacto explicavel
+  // Deduplicacao em memoria + analise de impacto de alta precisao
   const { unique, duplicateCount: inBatchDuplicates } =
     deduplicateDiscoveredPublications(allDiscovered);
 
@@ -1108,7 +1425,6 @@ export async function executeScientificMonitoringRun(
             continue;
           }
 
-          // Preserva integralmente o historico de decisoes humanas ja registrado
           const prevDetails = (existing.matchDetails ?? {}) as MonitoringMatchDetails;
           const mergedDetails: MonitoringMatchDetails = {
             ...candidate.matchDetails,
@@ -1123,6 +1439,10 @@ export async function executeScientificMonitoringRun(
               specialtyId: candidate.specialtyId,
               previousSourceId: candidate.previousSourceId,
               documentType: candidate.documentType,
+              evidenceTier: candidate.evidenceTier,
+              matchConfidence: candidate.matchConfidence,
+              nationalStage: candidate.nationalStage,
+              pharmacologyImpact: candidate.pharmacologyImpact,
               comparisonAvailability: candidate.comparisonAvailability,
               impactedDiseaseIds: [...candidate.impactedDiseaseIds],
               impactedClaimIds: [...candidate.impactedClaimIds],
@@ -1153,6 +1473,10 @@ export async function executeScientificMonitoringRun(
             specialtyId: candidate.specialtyId,
             discoveryProvider: candidate.publication.provider,
             documentType: candidate.documentType,
+            evidenceTier: candidate.evidenceTier,
+            matchConfidence: candidate.matchConfidence,
+            nationalStage: candidate.nationalStage,
+            pharmacologyImpact: candidate.pharmacologyImpact,
             eventType: candidate.eventType,
             impactLevel: candidate.impactLevel,
             status: initialStatus,
@@ -1164,6 +1488,7 @@ export async function executeScientificMonitoringRun(
               candidate.publication.doi ??
               candidate.publication.pmid ??
               candidate.publication.nctId ??
+              candidate.publication.officialDocumentId ??
               null,
             discoveredDoi: candidate.publication.doi,
             discoveredPmid: candidate.publication.pmid,
@@ -1206,6 +1531,9 @@ export async function executeScientificMonitoringRun(
             organizationId: rSrc.organizationId,
             discoveryProvider: "internal_retraction_guard",
             documentType: "retraction",
+            evidenceTier: "official_protocol_regulatory",
+            matchConfidence: "direct_match",
+            pharmacologyImpact: false,
             eventType: "retraction",
             impactLevel: "critical",
             status: "alert_opened",
@@ -1249,12 +1577,13 @@ export async function executeScientificMonitoringRun(
         .where(eq(scientificMonitoringRuns.id, phase1.runId));
 
       await tx.insert(auditLogs).values({
-        actorId: actor.actorId,
+        actorId: actor.kind === "authenticated" ? actor.actorId : null,
         action: "monitoring.run_executed",
         entityType: "scientific_monitoring_run",
         entityId: phase1.runId,
         metadata: {
           triggerMode: input.triggerMode,
+          actorRole: actor.role,
           providers: input.providers,
           status: runStatus,
           discoveredCount: allDiscovered.length,
@@ -1287,11 +1616,7 @@ export async function executeScientificMonitoringRun(
 }
 
 /**
- * Triagem editorial auditavel de alertas de monitoramento:
- * - Editor pode triar (verified, impact_assessed, under_review, action_required, no_content_change),
- *   assumir responsabilidade e revisar classificacao de impacto.
- * - Revisor clinico / Admin tambem podem encerrar (resolved, dismissed).
- * - Descartar NUNCA exclui o registro nem apaga decisionHistory / audit_logs.
+ * Triagem editorial auditavel de alertas de monitoramento.
  */
 export async function triageMonitoringEvent(
   actor: AuthenticatedActorContext,

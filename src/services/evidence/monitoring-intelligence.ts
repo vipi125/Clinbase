@@ -5,14 +5,22 @@ import type {
   MonitoringMatchedClaim,
   MonitoringVersionComparison,
 } from "@/db/schema/scientific";
+import { classifyBrazilianNationalStage } from "./brazilian-discovery-service";
 import type {
   ComparisonAvailability,
   MonitoringDocumentType,
+  MonitoringEvidenceTier,
   MonitoringImpactLevel,
+  MonitoringMatchConfidence,
+  MonitoringNationalStage,
   SourceScope,
   SourceVerificationStatus,
 } from "./constants";
 import type { DiscoveredPublication } from "./discovery-service";
+import {
+  CLINICAL_TAXONOMY_CLUSTERS,
+  type ClinicalTaxonomyCluster,
+} from "./specialty-taxonomy";
 
 export interface CatalogOrganizationSnapshot {
   readonly id: string;
@@ -59,6 +67,7 @@ export interface CatalogDiseaseSnapshot {
   readonly slug: string;
   readonly name: string;
   readonly specialtyId: string;
+  readonly specialtySlug: string;
   readonly specialtyName: string;
   readonly editorialStatus: string;
   readonly hasPublishedSnapshot: boolean;
@@ -97,6 +106,7 @@ export interface MonitoringCatalogSnapshot {
   readonly diseases: readonly CatalogDiseaseSnapshot[];
   readonly claims: readonly CatalogClaimSnapshot[];
   readonly brazilianAssessments: readonly CatalogBrazilianAssessmentSnapshot[];
+  readonly activeMedicationNames?: readonly string[];
 }
 
 export interface MonitoringAnalysisCandidate {
@@ -104,6 +114,10 @@ export interface MonitoringAnalysisCandidate {
   readonly dedupKey: string;
   readonly alreadyRegisteredSourceId: string | null;
   readonly documentType: MonitoringDocumentType;
+  readonly evidenceTier: MonitoringEvidenceTier;
+  readonly matchConfidence: MonitoringMatchConfidence;
+  readonly nationalStage: MonitoringNationalStage | null;
+  readonly pharmacologyImpact: boolean;
   readonly eventType: string;
   readonly impactLevel: MonitoringImpactLevel;
   readonly organizationId: string | null;
@@ -117,6 +131,12 @@ export interface MonitoringAnalysisCandidate {
   readonly matchDetails: MonitoringMatchDetails;
   readonly shouldCreateAlert: boolean;
   readonly skipReason?: string;
+}
+
+export interface DetectedTaxonomyHit {
+  readonly cluster: ClinicalTaxonomyCluster;
+  readonly matchedCoreTerm: string;
+  readonly matchedInterventions: readonly string[];
 }
 
 const STOPWORDS = new Set([
@@ -134,161 +154,11 @@ const STOPWORDS = new Set([
   "aguda", "cronico", "cronica", "grave", "inicial", "novo", "nova", "atualizacao",
   "society", "association", "college", "american", "european", "international",
   "global", "national", "world", "ministry", "ministerio", "saude", "sociedade",
+  "hospital", "primary", "acute", "chronic", "severe", "risk", "outcomes",
 ]);
 
-/**
- * Grupos conceituais clinicos bilingues (PT <-> EN) para correspondencia semantica
- * deterministica, auditavel e livre de alucinacoes.
- */
-const CLINICAL_CONCEPT_CLUSTERS: readonly {
-  readonly concept: string;
-  readonly label: string;
-  readonly terms: readonly string[];
-}[] = [
-  {
-    concept: "heart_failure",
-    label: "Insuficiência cardíaca / ICFEr",
-    terms: [
-      "heart failure", "hfref", "icfer", "insuficiencia cardiaca", "fracao de ejecao",
-      "ejection fraction", "sacubitril", "valsartan", "valsartana", "dapagliflozin",
-      "empagliflozin", "entresto", "arni", "gdmt", "cardiomyopathy", "miocardiopatia",
-    ],
-  },
-  {
-    concept: "copd",
-    label: "DPOC / Doença Pulmonar Obstrutiva Crônica",
-    terms: [
-      "copd", "dpoc", "chronic obstructive pulmonary", "obstrutiva cronica",
-      "gold report", "gold 202", "lama", "laba", "tiotropium", "tiotropio",
-      "dupilumab", "dupilumabe", "mepolizumab", "mepolizumabe", "roflumilast",
-      "spirometry", "espirometria", "exacerbation of copd", "ecopd",
-    ],
-  },
-  {
-    concept: "cap_pneumonia",
-    label: "Pneumonia adquirida na comunidade (PAC)",
-    terms: [
-      "community-acquired pneumonia", "community acquired pneumonia",
-      "pneumonia adquirida na comunidade", "pneumonia", "curb-65", "curb65",
-      "procalcitonin", "procalcitonina", "amoxicillin", "amoxicilina",
-      "azithromycin", "azitromicina", "ceftriaxone", "ceftriaxona", "lung ultrasound",
-    ],
-  },
-  {
-    concept: "diabetes_t2",
-    label: "Diabetes mellitus tipo 2",
-    terms: [
-      "diabetes", "type 2 diabetes", "diabetes mellitus", "dm2", "t2dm",
-      "glycemic", "glicem", "hba1c", "metformin", "metformina", "semaglutide",
-      "semaglutida", "tirzepatide", "tirzepatida", "glp-1", "sglt2", "standards of care in diabetes",
-    ],
-  },
-  {
-    concept: "difficult_airway",
-    label: "Via aérea difícil / intubação",
-    terms: [
-      "difficult airway", "via aerea dificil", "airway management", "manejo de via aerea",
-      "intubation", "intubacao", "videolaryngoscop", "videolaringoscop",
-      "cricothyrotomy", "cricotireoidostomia", "supraglottic", "supraglotico",
-    ],
-  },
-  {
-    concept: "major_depression",
-    label: "Transtorno depressivo maior",
-    terms: [
-      "major depressive", "depression", "depressivo", "depressao", "antidepressant",
-      "antidepressivo", "ssri", "isrs", "sertraline", "sertralina", "escitalopram",
-      "fluoxetine", "fluoxetina", "venlafaxine", "venlafaxina", "suicid",
-    ],
-  },
-  {
-    concept: "ischemic_stroke",
-    label: "AVC isquêmico agudo",
-    terms: [
-      "ischemic stroke", "acute stroke", "avc isquemico", "acidente vascular cerebral",
-      "thrombolysis", "trombolise", "alteplase", "tenecteplase", "thrombectomy",
-      "trombectomia", "nihss",
-    ],
-  },
-  {
-    concept: "sepsis",
-    label: "Sepse / choque séptico",
-    terms: [
-      "sepsis", "sepse", "septic shock", "choque septico", "surviving sepsis",
-      "norepinephrine", "noradrenalina", "lactate", "lactato",
-    ],
-  },
-  {
-    concept: "hypertension",
-    label: "Hipertensão arterial",
-    terms: [
-      "hypertension", "hipertensao", "blood pressure", "pressao arterial",
-      "losartan", "losartana", "amlodipine", "anlodipino", "chlorthalidone",
-    ],
-  },
-  {
-    concept: "ckd",
-    label: "Doença renal crônica",
-    terms: [
-      "chronic kidney disease", "doenca renal cronica", "ckd", "drc", "kdigo",
-      "albuminuria", "glomerular filtration", "filtracao glomerular", "finerenone",
-    ],
-  },
-  {
-    concept: "asthma",
-    label: "Asma",
-    terms: [
-      "asthma", "asma", "gina", "budesonide", "budesonida", "formoterol", "mart",
-    ],
-  },
-  {
-    concept: "rheumatoid_arthritis",
-    label: "Artrite reumatoide",
-    terms: [
-      "rheumatoid arthritis", "artrite reumatoide", "methotrexate", "metotrexato",
-      "dmard", "mmcd", "das28", "anti-ccp",
-    ],
-  },
-  {
-    concept: "breast_cancer",
-    label: "Câncer de mama / HER2",
-    terms: [
-      "breast cancer", "cancer de mama", "her2", "trastuzumab", "trastuzumabe",
-      "mammography", "mamografia", "hormone receptor", "tamoxifen",
-    ],
-  },
-  {
-    concept: "appendicitis",
-    label: "Apendicite aguda",
-    terms: [
-      "appendicitis", "apendicite", "appendectomy", "apendicectomia", "alvarado",
-    ],
-  },
-  {
-    concept: "bronchiolitis",
-    label: "Bronquiolite viral aguda",
-    terms: [
-      "bronchiolitis", "bronquiolite", "rsv", "vsr", "respiratory syncytial",
-      "sincicial respiratorio", "nirsevimab", "palivizumab",
-    ],
-  },
-  {
-    concept: "atrial_fibrillation",
-    label: "Fibrilação atrial",
-    terms: [
-      "atrial fibrillation", "fibrilacao atrial", "cha2ds2", "apixaban",
-      "rivaroxaban", "anticoagulation", "anticoagulacao",
-    ],
-  },
-  {
-    concept: "venous_thromboembolism",
-    label: "TEV / TVP / TEP",
-    terms: [
-      "pulmonary embolism", "embolia pulmonar", "deep vein thrombosis",
-      "trombose venosa profunda", "venous thromboembolism", "tromboembolismo venoso",
-    ],
-  },
-];
+const PHARMACOLOGY_SAFETY_REGEX =
+  /\b(?:bula|farmacovigilancia|vigimed|anvisa|contraindicac|contraindication|box warning|black box|drug interaction|interacao medicamentosa|adverse drug|reacao adversa|posologia|dosage|dosing|restricao de uso|suspensao de medicamento|recolhimento|drug safety|deprescribing|beers criteria|rename)\b/i;
 
 export function stripAccents(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -336,29 +206,56 @@ function tokenizeSignificantWords(raw: string): Set<string> {
   return new Set(words);
 }
 
-function detectClinicalConcepts(text: string): readonly { concept: string; label: string; matchedTerm: string }[] {
-  const normalized = ` ${stripAccents(text).toLowerCase()} `;
-  const found: { concept: string; label: string; matchedTerm: string }[] = [];
+function containsTermWithBoundaries(normalizedText: string, term: string): boolean {
+  const cleanTerm = stripAccents(term).toLowerCase().trim();
+  if (!cleanTerm) return false;
+  const escaped = cleanTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rx = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i");
+  return rx.test(normalizedText);
+}
 
-  for (const cluster of CLINICAL_CONCEPT_CLUSTERS) {
-    for (const term of cluster.terms) {
-      const cleanTerm = stripAccents(term).toLowerCase();
-      const escaped = cleanTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const rx = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i");
-      if (rx.test(normalized)) {
-        found.push({
-          concept: cluster.concept,
-          label: cluster.label,
-          matchedTerm: term,
-        });
+/**
+ * Detecta clusters clinicos da taxonomia das 29 especialidades aplicando
+ * rigorosamente os termos de exclusao/desambiguacao de cada cluster.
+ */
+export function detectTaxonomyClusters(text: string): readonly DetectedTaxonomyHit[] {
+  const normalized = ` ${stripAccents(text).toLowerCase()} `;
+  const hits: DetectedTaxonomyHit[] = [];
+
+  for (const cluster of CLINICAL_TAXONOMY_CLUSTERS) {
+    // 1. Termos de exclusao bloqueiam falsos positivos (ex.: "respiratory depression" != depressao maior)
+    const excluded = cluster.excludeTerms.some((ex) =>
+      containsTermWithBoundaries(normalized, ex),
+    );
+    if (excluded) continue;
+
+    let matchedCoreTerm: string | null = null;
+    for (const term of cluster.coreTerms) {
+      if (containsTermWithBoundaries(normalized, term)) {
+        matchedCoreTerm = term;
         break;
       }
     }
+    if (!matchedCoreTerm) continue;
+
+    const matchedInterventions = cluster.interventionDrugTerms.filter((t) =>
+      containsTermWithBoundaries(normalized, t),
+    );
+
+    hits.push({
+      cluster,
+      matchedCoreTerm,
+      matchedInterventions,
+    });
   }
-  return found;
+
+  return hits;
 }
 
 export function buildMonitoringDedupKey(pub: DiscoveredPublication): string {
+  if (pub.officialDocumentId && pub.provider === "anvisa_dados_abertos") {
+    return `disc:anvisa:${pub.officialDocumentId.slice(0, 140)}`;
+  }
   const doi = normalizeDoi(pub.doi);
   if (doi) return `disc:doi:${doi}`;
   const pmid = normalizePmid(pub.pmid);
@@ -389,7 +286,10 @@ export function deduplicateDiscoveredPublications(
     const key = buildMonitoringDedupKey(pub);
     const doi = normalizeDoi(pub.doi);
     const pmid = normalizePmid(pub.pmid);
-    const url = normalizeUrlForDedup(pub.url);
+    const url =
+      pub.provider === "anvisa_dados_abertos"
+        ? null
+        : normalizeUrlForDedup(pub.url);
     const titleYear = `${normalizeTitleForDedup(pub.title)}::${pub.publicationYear ?? ""}`;
 
     const isDup =
@@ -430,7 +330,13 @@ export function findExactExistingSource(
     if (pub.nctId && src.nctId && src.nctId.toUpperCase() === pub.nctId.toUpperCase()) {
       return src;
     }
-    if (pubUrl && normalizeUrlForDedup(src.url) === pubUrl) return src;
+    if (
+      pub.provider !== "anvisa_dados_abertos" &&
+      pubUrl &&
+      normalizeUrlForDedup(src.url) === pubUrl
+    ) {
+      return src;
+    }
     if (
       pubTitle.length >= 20 &&
       normalizeTitleForDedup(src.title) === pubTitle &&
@@ -447,6 +353,7 @@ export function classifyDiscoveredDocumentType(
   hasPreviousSource: boolean,
 ): {
   readonly documentType: MonitoringDocumentType;
+  readonly evidenceTier: MonitoringEvidenceTier;
   readonly eventType: string;
 } {
   const titleLower = stripAccents(pub.title).toLowerCase();
@@ -455,65 +362,93 @@ export function classifyDiscoveredDocumentType(
   const combined = `${titleLower} ${typesLower} ${journalLower}`;
 
   if (pub.isRetractedFlag || /\bretract(?:ed|ion)\b/.test(combined)) {
-    return { documentType: "retraction", eventType: "retraction" };
+    return {
+      documentType: "retraction",
+      evidenceTier: "official_protocol_regulatory",
+      eventType: "retraction",
+    };
   }
   if (pub.isExpressionOfConcernFlag || /\bexpression of concern\b/.test(combined)) {
     return {
       documentType: "expression_of_concern",
+      evidenceTier: "official_protocol_regulatory",
       eventType: "expression_of_concern",
     };
   }
   if (pub.isCorrectionFlag || /\b(?:erratum|corrigendum|correction)\b/.test(combined)) {
-    return { documentType: "erratum", eventType: "erratum" };
+    return {
+      documentType: "erratum",
+      evidenceTier: "official_protocol_regulatory",
+      eventType: "erratum",
+    };
   }
   if (
+    pub.provider === "anvisa_dados_abertos" ||
+    /\b(?:anvisa|fda safety|ema safety|black box|box warning|alerta sanitario|farmacovigilancia|vigimed|safety communication|recalled)\b/.test(
+      combined,
+    )
+  ) {
+    return {
+      documentType: "regulatory_change",
+      evidenceTier: "official_protocol_regulatory",
+      eventType: "anvisa_safety_alert",
+    };
+  }
+  if (
+    pub.provider === "conitec_portal" ||
+    pub.provider === "ms_rss" ||
     /\b(?:pcdt|protocolo clinico e diretrizes terapeuticas|conitec|ministerio da saude|rename)\b/.test(
       combined,
     )
   ) {
     return {
       documentType: "brazilian_protocol_update",
-      eventType: "new_pcdt",
-    };
-  }
-  if (/\b(?:anvisa|fda safety|ema safety|black box|box warning|alerta sanitario|farmacovigilancia|safety communication|recalled)\b/.test(combined)) {
-    return {
-      documentType: "regulatory_change",
-      eventType: "anvisa_safety_alert",
+      evidenceTier: "official_protocol_regulatory",
+      eventType: pub.provider === "conitec_portal" ? "conitec_decision" : "new_pcdt",
     };
   }
   if (/\b(?:superseded|withdrawn|archived guideline|descontinuad)\b/.test(combined)) {
     return {
       documentType: "superseded_document",
+      evidenceTier: "official_protocol_regulatory",
       eventType: "source_superseded",
     };
   }
 
   // Preprint NUNCA e classificado como diretriz ou atualizacao clinica consolidada
   if (pub.isPreprintFlag) {
-    return { documentType: "other", eventType: "preprint_detected" };
+    return {
+      documentType: "other",
+      evidenceTier: "preliminary_preprint",
+      eventType: "preprint_detected",
+    };
   }
 
   // Estudos observacionais, revisoes sistematicas ou estudos de adesao a diretrizes
   // NAO devem ser promovidos a 'new_guideline' / 'guideline_update'
   const isObservationalOrAdherenceStudy =
-    /\b(?:retrospective|cohort study|single-cent(?:re|er)|multicent(?:re|er) .* study|cross-sectional|case report|bibliometric|adherence|compliance with .* guideline|across guideline definitions|prediction|machine learning)\b/.test(
+    /\b(?:retrospective|cohort study|single-cent(?:re|er)|multicent(?:re|er) .* study|cross-sectional|case report|bibliometric|adherence|compliance with .* guideline|across guideline definitions|prediction|machine learning|nationwide cohort|real-world)\b/.test(
       titleLower,
     );
 
   if (/\b(?:meta-analysis|meta analysis|metanalise)\b/.test(combined)) {
-    return { documentType: "meta_analysis", eventType: "meta_analysis" };
+    return {
+      documentType: "meta_analysis",
+      evidenceTier: "systematic_review_meta",
+      eventType: "meta_analysis",
+    };
   }
   if (/\b(?:systematic review|revisao sistematica|cochrane)\b/.test(combined)) {
     return {
       documentType: "systematic_review",
+      evidenceTier: "systematic_review_meta",
       eventType: "systematic_review",
     };
   }
 
   const isGuidelineLike =
     !isObservationalOrAdherenceStudy &&
-    /\b(?:practice guideline|clinical practice guideline|guideline|guidelines|diretriz|diretrizes|consensus|standards of care|global strategy|focused update|official .* statement)\b/.test(
+    /\b(?:practice guideline|clinical practice guideline|guideline|guidelines|diretriz|diretrizes|consensus|consenso|standards of care|global strategy|focused update|official .* statement|preferred practice pattern)\b/.test(
       combined,
     );
 
@@ -526,14 +461,23 @@ export function classifyDiscoveredDocumentType(
     ) {
       return {
         documentType: "guideline_update",
+        evidenceTier: "guideline_consensus",
         eventType: "guideline_update",
       };
     }
-    return { documentType: "new_guideline", eventType: "new_guideline" };
+    return {
+      documentType: "new_guideline",
+      evidenceTier: "guideline_consensus",
+      eventType: "new_guideline",
+    };
   }
 
   if (hasPreviousSource && /\b(?:version|versao|edition|edicao|v\d)\b/.test(titleLower)) {
-    return { documentType: "new_version", eventType: "new_version" };
+    return {
+      documentType: "new_version",
+      evidenceTier: "guideline_consensus",
+      eventType: "new_version",
+    };
   }
 
   if (
@@ -542,10 +486,26 @@ export function classifyDiscoveredDocumentType(
       combined,
     )
   ) {
-    return { documentType: "clinical_trial", eventType: "clinical_trial" };
+    return {
+      documentType: "clinical_trial",
+      evidenceTier: "randomized_trial",
+      eventType: "clinical_trial",
+    };
   }
 
-  return { documentType: "other", eventType: "literature_signal" };
+  if (isObservationalOrAdherenceStudy) {
+    return {
+      documentType: "other",
+      evidenceTier: "observational_study",
+      eventType: "literature_signal",
+    };
+  }
+
+  return {
+    documentType: "other",
+    evidenceTier: "other",
+    eventType: "literature_signal",
+  };
 }
 
 function matchOrganization(
@@ -553,22 +513,25 @@ function matchOrganization(
   organizations: readonly CatalogOrganizationSnapshot[],
 ): { readonly org: CatalogOrganizationSnapshot; readonly reason: string } | null {
   const haystack = stripAccents(
-    `${pub.title} ${pub.journalOrInstitution ?? ""} ${pub.authors ?? ""}`,
+    `${pub.title} ${pub.journalOrInstitution ?? ""}`,
   ).toLowerCase();
   const pubHost = normalizeUrlForDedup(pub.url)?.split("/")[0] ?? null;
 
   let best: { org: CatalogOrganizationSnapshot; reason: string; score: number } | null = null;
 
   for (const org of organizations) {
-    // Indexadores bibliograficos (PubMed, Europe PMC, SciELO, etc.) nao sao organizacoes emissoras de diretrizes
+    // Indexadores bibliograficos nao sao organizacoes emissoras de diretrizes
     if (org.kind === "database_index") continue;
     let score = 0;
     let reason = "";
 
     const orgHost = normalizeUrlForDedup(org.officialUrl)?.split("/")[0] ?? null;
     if (pubHost && orgHost && pubHost === orgHost) {
-      score = 100;
-      reason = `Domínio oficial correspondente (${orgHost}).`;
+      // Evita que www.gov.br iguale qualquer orgao federal; checa tambem slug/sigla para gov.br
+      if (pubHost !== "gov.br" || haystack.includes(stripAccents(org.acronym ?? org.name).toLowerCase())) {
+        score = 100;
+        reason = `Domínio oficial correspondente (${orgHost}).`;
+      }
     }
 
     const normName = stripAccents(org.name).toLowerCase();
@@ -579,16 +542,19 @@ function matchOrganization(
 
     if (score < 80 && org.acronym && org.acronym.trim().length >= 3) {
       const cleanAcr = stripAccents(org.acronym.trim()).toLowerCase();
-      // Evita colisao da sigla CAP (College of American Pathologists) com Community-Acquired Pneumonia
       if (cleanAcr === "cap" && /\bpneumonia\b/i.test(pub.title)) {
         continue;
       }
-      const escaped = cleanAcr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const rx = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i");
-      // Busca sigla apenas em titulo ou periodico/instituicao (nunca em iniciais de autores como "Silva ACP")
-      const inTitle = rx.test(stripAccents(pub.title).toLowerCase());
-      const inJournal = rx.test(
+      if (cleanAcr === "ms" && pub.provider !== "ms_rss" && pub.provider !== "conitec_portal") {
+        continue;
+      }
+      const inTitle = containsTermWithBoundaries(
+        stripAccents(pub.title).toLowerCase(),
+        cleanAcr,
+      );
+      const inJournal = containsTermWithBoundaries(
         stripAccents(pub.journalOrInstitution ?? "").toLowerCase(),
+        cleanAcr,
       );
       if (inTitle || inJournal) {
         score = inTitle ? 82 : 74;
@@ -604,42 +570,69 @@ function matchOrganization(
   return best ? { org: best.org, reason: best.reason } : null;
 }
 
+/**
+ * Relaciona fonte anterior SOMENTE quando o documento descoberto e efetivamente
+ * diretriz, protocolo oficial, nova versao, retratacao, errata ou expressao de preocupacao —
+ * nunca tratando estudo observacional isolado como "nova versao de diretriz".
+ */
 function findPreviousSourceCandidate(
   pub: DiscoveredPublication,
+  prelimDocType: MonitoringDocumentType,
   matchedOrg: CatalogOrganizationSnapshot | null,
-  pubConcepts: readonly { concept: string; label: string }[],
+  pubHits: readonly DetectedTaxonomyHit[],
   existingSources: readonly CatalogSourceSnapshot[],
   exactExisting: CatalogSourceSnapshot | null,
-): { readonly source: CatalogSourceSnapshot; readonly reason: string } | null {
+): { readonly source: CatalogSourceSnapshot; readonly reason: string; readonly isDirect: boolean } | null {
   if (exactExisting) {
     if (pub.isRetractedFlag || pub.isCorrectionFlag || pub.isExpressionOfConcernFlag) {
       return {
         source: exactExisting,
         reason: "Correspondência exata por identificador (DOI/PMID/URL) com fonte já cadastrada.",
+        isDirect: true,
       };
     }
     return null;
   }
 
-  const pubTokens = tokenizeSignificantWords(pub.title);
-  const pubConceptSet = new Set(pubConcepts.map((c) => c.concept));
+  const eligibleForSupersession =
+    prelimDocType === "guideline_update" ||
+    prelimDocType === "new_guideline" ||
+    prelimDocType === "new_version" ||
+    prelimDocType === "brazilian_protocol_update" ||
+    prelimDocType === "superseded_document" ||
+    prelimDocType === "retraction" ||
+    prelimDocType === "erratum" ||
+    prelimDocType === "expression_of_concern";
 
-  let best: { source: CatalogSourceSnapshot; reason: string; score: number } | null = null;
+  if (!eligibleForSupersession) {
+    return null;
+  }
+
+  const pubTokens = tokenizeSignificantWords(pub.title);
+  const pubClusterIds = new Set(pubHits.map((h) => h.cluster.id));
+
+  let best: {
+    source: CatalogSourceSnapshot;
+    reason: string;
+    score: number;
+    isDirect: boolean;
+  } | null = null;
 
   for (const src of existingSources) {
     if (src.verificationStatus === "superseded" && src.supersededBySourceId) {
-      continue; // Prefere comparar contra a versao mais recente da cadeia
+      continue;
     }
 
     const sameOrg =
       (matchedOrg && src.organizationId === matchedOrg.id) ||
       (matchedOrg?.acronym &&
-        stripAccents(src.institution)
-          .toLowerCase()
-          .includes(stripAccents(matchedOrg.acronym).toLowerCase()));
+        containsTermWithBoundaries(
+          stripAccents(src.institution).toLowerCase(),
+          matchedOrg.acronym,
+        ));
 
-    const srcConcepts = detectClinicalConcepts(`${src.title} ${src.institution}`);
-    const sharedConcepts = srcConcepts.filter((c) => pubConceptSet.has(c.concept));
+    const srcHits = detectTaxonomyClusters(`${src.title} ${src.institution}`);
+    const sharedClusters = srcHits.filter((h) => pubClusterIds.has(h.cluster.id));
 
     const srcTokens = tokenizeSignificantWords(src.title);
     let sharedWords = 0;
@@ -650,22 +643,24 @@ function findPreviousSourceCandidate(
     const isNewerYear =
       pub.publicationYear !== null && pub.publicationYear > src.publicationYear;
 
-    if (sameOrg && (sharedConcepts.length > 0 || sharedWords >= 2)) {
-      const score = 60 + sharedConcepts.length * 20 + sharedWords * 6 + (isNewerYear ? 15 : 0);
-      const reason = `Mesma organização (${src.institution}) e tema compatível${isNewerYear ? ` com ano posterior (${src.publicationYear} → ${pub.publicationYear})` : ""}.`;
+    if (sameOrg && (sharedClusters.length > 0 || sharedWords >= 2)) {
+      const score = 70 + sharedClusters.length * 20 + sharedWords * 5 + (isNewerYear ? 15 : 0);
+      const reason = `Mesma organização (${src.institution}) e tema clínico compatível${isNewerYear ? ` (${src.publicationYear} → ${pub.publicationYear})` : ""}.`;
       if (!best || score > best.score) {
-        best = { source: src, reason, score };
+        best = { source: src, reason, score, isDirect: true };
       }
-    } else if (sharedConcepts.length > 0 && sharedWords >= 3 && isNewerYear) {
-      const score = 45 + sharedConcepts.length * 15 + sharedWords * 5;
-      const reason = `Sobreposição temática forte (${sharedConcepts.map((c) => c.label).join(", ")}) com edição mais recente (${src.publicationYear} → ${pub.publicationYear}).`;
+    } else if (sharedClusters.length > 0 && sharedWords >= 3 && isNewerYear) {
+      const score = 50 + sharedClusters.length * 15 + sharedWords * 4;
+      const reason = `Sobreposição temática forte (${sharedClusters.map((c) => c.cluster.label).join(", ")}) com edição mais recente (${src.publicationYear} → ${pub.publicationYear}).`;
       if (!best || score > best.score) {
-        best = { source: src, reason, score };
+        best = { source: src, reason, score, isDirect: false };
       }
     }
   }
 
-  return best ? { source: best.source, reason: best.reason } : null;
+  return best
+    ? { source: best.source, reason: best.reason, isDirect: best.isDirect }
+    : null;
 }
 
 export function buildVersionComparison(
@@ -767,10 +762,17 @@ export function buildBrazilianMonitoringContext(
   impactedClaimIds: readonly string[],
   catalog: MonitoringCatalogSnapshot,
 ): MonitoringBrazilianContext {
+  const isBrazilianProvider =
+    pub.provider === "conitec_portal" ||
+    pub.provider === "ms_rss" ||
+    pub.provider === "anvisa_dados_abertos" ||
+    pub.provider === "br_societies_openalex";
+
   const scope: MonitoringBrazilianContext["scope"] =
+    isBrazilianProvider ||
     documentType === "brazilian_protocol_update" ||
     matchedOrg?.scope === "national_br" ||
-    /\b(?:brasil|brazil|sus|conitec|anvisa|pcdt|sbpt|sbc|sbd|febrasgo|amb)\b/i.test(
+    /\b(?:brasil|brazil|brazilian|sus|conitec|anvisa|pcdt|sbpt|sbc|sbd|febrasgo|amb|arq bras cardiol|j bras pneumol)\b/i.test(
       `${pub.title} ${pub.journalOrInstitution ?? ""}`,
     )
       ? "national_br"
@@ -871,12 +873,15 @@ export function buildBrazilianMonitoringContext(
     susAvailabilityNotes,
     statusClassification,
     separationDisclaimer:
-      "Diretriz internacional atualizada não altera automaticamente PCDT/CONITEC nem avaliações brasileiras. Registro ANVISA não implica incorporação ao SUS, e incorporação formal não implica disponibilidade imediata local.",
+      "Diretriz internacional atualizada não altera automaticamente PCDT/CONITEC nem avaliações brasileiras. Registro ANVISA não implica incorporação ao SUS, consulta pública/relatório preliminar não é decisão final, e incorporação formal não implica disponibilidade imediata local.",
   };
 }
 
 export function classifyMonitoringImpact(params: {
   readonly documentType: MonitoringDocumentType;
+  readonly evidenceTier: MonitoringEvidenceTier;
+  readonly matchConfidence: MonitoringMatchConfidence;
+  readonly nationalStage: MonitoringNationalStage | null;
   readonly isPreprint: boolean;
   readonly hasPreviousSource: boolean;
   readonly matchedChapters: readonly MonitoringMatchedChapter[];
@@ -884,6 +889,9 @@ export function classifyMonitoringImpact(params: {
 }): { readonly level: MonitoringImpactLevel; readonly reasons: readonly string[] } {
   const {
     documentType,
+    evidenceTier,
+    matchConfidence,
+    nationalStage,
     isPreprint,
     hasPreviousSource,
     matchedChapters,
@@ -894,39 +902,67 @@ export function classifyMonitoringImpact(params: {
 
   if (documentType === "retraction") {
     reasons.push("Retratação bibliográfica identificada na fonte externa.");
-    if (matchedClaims.length > 0 || matchedChapters.length > 0) {
+    if (
+      (matchConfidence === "direct_match" || matchConfidence === "strong_clinical_match") &&
+      (matchedClaims.length > 0 || hasPreviousSource)
+    ) {
       reasons.push(
-        `Relacionada a ${matchedChapters.length} capítulo(s) e ${matchedClaims.length} claim(s) cadastrada(s).`,
+        `Vínculo direto/forte com ${matchedChapters.length} capítulo(s) e ${matchedClaims.length} claim(s) cadastrada(s).`,
       );
       return { level: "critical", reasons };
     }
-    return { level: "high", reasons };
+    reasons.push(
+      "Retratação sem vínculo direto confirmado a recomendação vigente na CLINBASE (não invalida capítulo automaticamente).",
+    );
+    return { level: "moderate", reasons };
   }
 
   if (documentType === "expression_of_concern") {
     reasons.push("Expressão editorial de preocupação detectada.");
     return {
-      level: matchedClaims.length > 0 ? "critical" : "high",
+      level: matchedClaims.length > 0 && hasPreviousSource ? "critical" : "high",
       reasons,
     };
   }
 
   if (documentType === "regulatory_change") {
-    reasons.push("Alteração ou alerta regulatório/segurança identificado.");
+    reasons.push(
+      `Alteração regulatória/farmacovigilância (${nationalStage ?? "regulatório"}).`,
+    );
+    if (
+      nationalStage === "anvisa_restriction" ||
+      nationalStage === "anvisa_pharmacovigilance"
+    ) {
+      return {
+        level: matchedChapters.length > 0 ? "critical" : "high",
+        reasons,
+      };
+    }
     return {
-      level: matchedChapters.length > 0 ? "critical" : "high",
+      level: matchedChapters.length > 0 ? "high" : "moderate",
       reasons,
     };
   }
 
-  if (isPreprint) {
+  if (isPreprint || evidenceTier === "preliminary_preprint") {
     reasons.push(
-      "Identificado como preprint (não revisado por pares); não gera impacto alto automático.",
+      "Preprint (não revisado por pares); mantido em baixa prioridade informativa.",
     );
     return {
       level: matchedChapters.length > 0 ? "low" : "informative",
       reasons,
     };
+  }
+
+  // Consulta publica / relatorio preliminar CONITEC: moderado (nao e decisao final!)
+  if (
+    nationalStage === "public_consultation" ||
+    nationalStage === "preliminary_report"
+  ) {
+    reasons.push(
+      `Estágio nacional preliminar (${nationalStage}): acompanhar prazo, mas NÃO representa incorporação ou protocolo definitivo.`,
+    );
+    return { level: "moderate", reasons };
   }
 
   if (
@@ -935,13 +971,18 @@ export function classifyMonitoringImpact(params: {
     documentType === "brazilian_protocol_update" ||
     documentType === "superseded_document"
   ) {
-    reasons.push(`Documento classificado como '${documentType}'.`);
+    reasons.push(`Hierarquia '${evidenceTier}' (${documentType}).`);
     if (hasPreviousSource) {
       reasons.push("Relacionado diretamente a uma fonte já cadastrada na CLINBASE.");
     }
-    if (matchedChapters.length > 0) {
+    if (
+      matchedChapters.length > 0 &&
+      (matchConfidence === "direct_match" ||
+        matchConfidence === "strong_clinical_match" ||
+        matchConfidence === "probable_clinical_match")
+    ) {
       reasons.push(
-        `Correspondência identificada com ${matchedChapters.length} capítulo(s)${hasPublishedTarget ? " (incluindo capítulo publicado)" : ""} e ${matchedClaims.length} claim(s).`,
+        `Correspondência (${matchConfidence}) com ${matchedChapters.length} capítulo(s)${hasPublishedTarget ? " (incluindo capítulo publicado)" : ""} e ${matchedClaims.length} claim(s) específica(s).`,
       );
       return { level: "high", reasons };
     }
@@ -963,30 +1004,68 @@ export function classifyMonitoringImpact(params: {
     documentType === "clinical_trial"
   ) {
     reasons.push(
-      `Evidência primária/síntese (${documentType}); não equivale automaticamente a atualização de diretriz.`,
+      `Evidência primária/síntese (${evidenceTier}); não equivale automaticamente a atualização de diretriz.`,
     );
     if (matchedChapters.length > 0 && matchedClaims.length > 0) {
       reasons.push(
-        `Afinidade semântica explicável com ${matchedClaims.length} claim(s) em ${matchedChapters.length} capítulo(s).`,
+        `Sobreposição específica com ${matchedClaims.length} claim(s) em ${matchedChapters.length} capítulo(s).`,
       );
       return { level: "moderate", reasons };
     }
-    if (matchedChapters.length > 0) {
-      return { level: "low", reasons };
-    }
-    return { level: "informative", reasons };
+    return { level: matchedChapters.length > 0 ? "low" : "informative", reasons };
   }
 
-  reasons.push("Publicação científica sem indício de substituição de diretriz.");
+  reasons.push(
+    `Publicação científica (${evidenceTier}) sem indício de substituição de diretriz.`,
+  );
   return {
     level: matchedChapters.length > 0 ? "low" : "informative",
     reasons,
   };
 }
 
+function resolveNationalStage(
+  pub: DiscoveredPublication,
+  documentType: MonitoringDocumentType,
+): MonitoringNationalStage | null {
+  if (pub.nationalStageHint) {
+    return pub.nationalStageHint as MonitoringNationalStage;
+  }
+  if (pub.provider === "conitec_portal") {
+    return classifyBrazilianNationalStage(pub.title, "conitec");
+  }
+  if (pub.provider === "ms_rss") {
+    return classifyBrazilianNationalStage(pub.title, "ms");
+  }
+  if (pub.provider === "anvisa_dados_abertos") {
+    return classifyBrazilianNationalStage(pub.title, "anvisa");
+  }
+  if (
+    pub.provider === "br_societies_openalex" &&
+    (documentType === "new_guideline" || documentType === "guideline_update")
+  ) {
+    return "brazilian_society_guideline";
+  }
+  if (
+    (documentType === "new_guideline" || documentType === "guideline_update") &&
+    /\b(?:brazilian guideline|diretriz brasileira|consenso brasileiro|arq bras cardiol|j bras pneumol)\b/i.test(
+      `${pub.title} ${pub.journalOrInstitution ?? ""}`,
+    )
+  ) {
+    return "brazilian_society_guideline";
+  }
+  if (documentType === "brazilian_protocol_update") {
+    return classifyBrazilianNationalStage(pub.title, "conitec");
+  }
+  return null;
+}
+
 /**
- * Motor deterministico principal de correspondencia semantica e analise de impacto
- * clinico explicavel para uma publicacao descoberta.
+ * Motor deterministico de alta precisao da Etapa 7:
+ * - Taxonomia operacional das 29 especialidades (68 clusters com termos de exclusao).
+ * - 5 niveis explicaveis de confianca de correspondencia (direct -> uncertain).
+ * - Associacao seletiva de claims (sem vincular todas as claims de um capitulo indiscriminadamente).
+ * - Hierarquia de relevancia cientifica, estagio nacional brasileiro e sinal farmacologico.
  */
 export function analyzeDiscoveredPublication(
   pub: DiscoveredPublication,
@@ -994,28 +1073,59 @@ export function analyzeDiscoveredPublication(
   options: { readonly restrictToSpecialtyId?: string | null } = {},
 ): MonitoringAnalysisCandidate {
   const dedupKey = buildMonitoringDedupKey(pub);
+  const currentYear = new Date().getUTCFullYear();
+
+  // Rejeita metadados corrompidos com datas no futuro distante (ex.: Crossref 2088/2106/2121)
+  if (pub.publicationYear !== null && pub.publicationYear > currentYear + 1) {
+    return {
+      publication: pub,
+      dedupKey,
+      alreadyRegisteredSourceId: null,
+      documentType: "other",
+      evidenceTier: "other",
+      matchConfidence: "uncertain_match",
+      nationalStage: null,
+      pharmacologyImpact: false,
+      eventType: "literature_signal",
+      impactLevel: "informative",
+      organizationId: null,
+      specialtyId: null,
+      previousSourceId: null,
+      impactedDiseaseIds: [],
+      impactedClaimIds: [],
+      comparisonAvailability: "metadata_only",
+      alertTitle: pub.title,
+      alertSummary: `Publicação rejeitada por ano bibliográfico implausível (${pub.publicationYear}).`,
+      matchDetails: {},
+      shouldCreateAlert: false,
+      skipReason: `Ano de publicação corrompido (${pub.publicationYear}).`,
+    };
+  }
+
   const exactExisting = findExactExistingSource(pub, catalog.sources);
   const orgMatch = matchOrganization(pub, catalog.organizations);
-  const pubConcepts = detectClinicalConcepts(
+  const pubHits = detectTaxonomyClusters(
     `${pub.title} ${pub.journalOrInstitution ?? ""}`,
   );
   const pubTokens = tokenizeSignificantWords(pub.title);
 
+  // Classificacao preliminar antes de buscar fonte anterior (evita vincular estudo observacional como nova versao)
+  const prelimClass = classifyDiscoveredDocumentType(pub, false);
+
   const prevSourceMatch = findPreviousSourceCandidate(
     pub,
+    prelimClass.documentType,
     orgMatch?.org ?? null,
-    pubConcepts,
+    pubHits,
     catalog.sources,
     exactExisting,
   );
 
-  const { documentType, eventType } = classifyDiscoveredDocumentType(
-    pub,
-    Boolean(prevSourceMatch),
-  );
+  const { documentType, evidenceTier, eventType } =
+    classifyDiscoveredDocumentType(pub, Boolean(prevSourceMatch));
+  const nationalStage = resolveNationalStage(pub, documentType);
 
-  // Se a fonte ja existe exatamente igual e NAO e retratacao/errata/expressao de preocupacao,
-  // deduplicar sem abrir alerta duplicado.
+  // Deduplicacao exata contra fontes ja cadastradas (exceto retratacao/errata/expressao de preocupacao)
   if (
     exactExisting &&
     documentType !== "retraction" &&
@@ -1027,6 +1137,10 @@ export function analyzeDiscoveredPublication(
       dedupKey,
       alreadyRegisteredSourceId: exactExisting.id,
       documentType,
+      evidenceTier,
+      matchConfidence: "direct_match",
+      nationalStage,
+      pharmacologyImpact: false,
       eventType,
       impactLevel: "informative",
       organizationId: orgMatch?.org.id ?? exactExisting.organizationId ?? null,
@@ -1043,14 +1157,19 @@ export function analyzeDiscoveredPublication(
     };
   }
 
-  // 1. Correspondencia com capitulos (estrutural + semantica explicavel com bloqueio anti-falso-positivo)
+  // 1. Correspondencia com capitulos (estrutural + taxonomia com exclusoes)
   const diseaseById = new Map(catalog.diseases.map((d) => [d.id, d]));
   const matchedChaptersMap = new Map<
     string,
-    { disease: CatalogDiseaseSnapshot; score: number; reasons: string[] }
+    {
+      disease: CatalogDiseaseSnapshot;
+      score: number;
+      reasons: string[];
+      directViaPrevSource: boolean;
+      matchedClusterIds: string[];
+    }
   >();
 
-  // Trilha estrutural: capitulos vinculados a fonte anterior
   if (prevSourceMatch) {
     for (const dId of prevSourceMatch.source.linkedDiseaseIds) {
       const disease = diseaseById.get(dId);
@@ -1061,17 +1180,19 @@ export function analyzeDiscoveredPublication(
         reasons: [
           `Capítulo vinculado diretamente à fonte anterior "${prevSourceMatch.source.title}" (${prevSourceMatch.source.publicationYear}).`,
         ],
+        directViaPrevSource: true,
+        matchedClusterIds: [],
       });
     }
   }
 
-  // Trilha semantica: sobreposicao de conceito clinico bilingue ou termos especificos do titulo do capitulo
-  const pubConceptSet = new Set(pubConcepts.map((c) => c.concept));
+  const pubClusterMap = new Map(pubHits.map((h) => [h.cluster.id, h]));
   for (const disease of catalog.diseases) {
-    const diseaseConcepts = detectClinicalConcepts(disease.name);
-    const sharedConcepts = diseaseConcepts.filter((c) =>
-      pubConceptSet.has(c.concept),
-    );
+    const diseaseHits = detectTaxonomyClusters(disease.name);
+    const sharedHits = diseaseHits
+      .map((dh) => pubClusterMap.get(dh.cluster.id))
+      .filter((h): h is DetectedTaxonomyHit => Boolean(h));
+
     const diseaseTokens = tokenizeSignificantWords(disease.name);
     const sharedTokens: string[] = [];
     for (const t of diseaseTokens) {
@@ -1082,26 +1203,31 @@ export function analyzeDiscoveredPublication(
       orgMatch?.org.specialtyIds.includes(disease.specialtyId),
     );
 
-    // Exige afinidade clinica real (conceito clinico especifico OU >= 2 termos especificos do nome da doenca)
-    // Documentos de outra especialidade sem afinidade real sao rejeitados!
-    if (sharedConcepts.length === 0 && sharedTokens.length < 2) {
+    // Exige cluster clinico valido (apos exclusoes) OU >= 2 termos especificos do titulo da doenca
+    if (sharedHits.length === 0 && sharedTokens.length < 2) {
       continue;
     }
 
     let score =
-      sharedConcepts.length * 45 +
-      sharedTokens.length * 18 +
+      sharedHits.length * 48 +
+      sharedHits.reduce((acc, h) => acc + Math.min(15, h.matchedInterventions.length * 6), 0) +
+      sharedTokens.length * 14 +
       (orgCoversSpecialty ? 15 : 0);
 
     const reasons: string[] = [];
-    if (sharedConcepts.length > 0) {
+    for (const h of sharedHits) {
       reasons.push(
-        `Correspondência clínica conceitual: ${sharedConcepts.map((c) => `${c.label} ("${c.matchedTerm}")`).join("; ")}.`,
+        `Cluster clínico [${h.cluster.id}]: ${h.cluster.label} (termo: "${h.matchedCoreTerm}").`,
       );
+      if (h.matchedInterventions.length > 0) {
+        reasons.push(
+          `Intervenções/fármacos coincidentes: ${h.matchedInterventions.slice(0, 4).join(", ")}.`,
+        );
+      }
     }
     if (sharedTokens.length > 0) {
       reasons.push(
-        `Termos clínicos coincidentes no título do capítulo: ${sharedTokens.join(", ")}.`,
+        `Termos específicos coincidentes no título do capítulo: ${sharedTokens.join(", ")}.`,
       );
     }
     if (orgCoversSpecialty && orgMatch) {
@@ -1115,11 +1241,14 @@ export function analyzeDiscoveredPublication(
       score = Math.min(100, existing.score + 5);
       existing.score = score;
       existing.reasons.push(...reasons);
-    } else if (score >= 45) {
+      existing.matchedClusterIds.push(...sharedHits.map((h) => h.cluster.id));
+    } else if (score >= 48) {
       matchedChaptersMap.set(disease.id, {
         disease,
         score: Math.min(100, score),
         reasons,
+        directViaPrevSource: false,
+        matchedClusterIds: sharedHits.map((h) => h.cluster.id),
       });
     }
   }
@@ -1128,7 +1257,7 @@ export function analyzeDiscoveredPublication(
     matchedChaptersMap.values(),
   )
     .sort((a, b) => b.score - a.score)
-    .slice(0, 6)
+    .slice(0, 5)
     .map(({ disease, score, reasons }) => ({
       diseaseId: disease.id,
       slug: disease.slug,
@@ -1147,7 +1276,7 @@ export function analyzeDiscoveredPublication(
     );
   }
 
-  // 2. Correspondencia com claims clinicas
+  // 2. Associacao SELETIVA de claims (Seção 5.2 — SEM associar todas as claims indiscriminadamente!)
   const matchedChapterIds = new Set(matchedChapters.map((c) => c.diseaseId));
   const brStatusByClaim = new Map<string, string>();
   for (const a of catalog.brazilianAssessments) {
@@ -1156,24 +1285,47 @@ export function analyzeDiscoveredPublication(
     }
   }
 
+  const pubAllInterventions = new Set(
+    pubHits.flatMap((h) => h.matchedInterventions.map((t) => stripAccents(t).toLowerCase())),
+  );
+  const pubNormFull = ` ${stripAccents(`${pub.title} ${pub.journalOrInstitution ?? ""}`).toLowerCase()} `;
+
   const matchedClaims: MonitoringMatchedClaim[] = [];
   for (const claim of catalog.claims) {
     const linkedToPrevSource = Boolean(
       prevSourceMatch && claim.linkedSourceIds.includes(prevSourceMatch.source.id),
     );
     const inMatchedChapter = matchedChapterIds.has(claim.diseaseId);
-
     if (!linkedToPrevSource && !inMatchedChapter) continue;
 
-    const claimText = `${claim.statementText} ${claim.recommendationSummary ?? ""}`;
-    const claimConcepts = detectClinicalConcepts(claimText);
-    const sharedClaimConcepts = claimConcepts.filter((c) =>
-      pubConceptSet.has(c.concept),
-    );
-    const claimTokens = tokenizeSignificantWords(claimText);
-    const sharedClaimTokens: string[] = [];
+    const claimTextNorm = ` ${stripAccents(`${claim.statementText} ${claim.recommendationSummary ?? ""}`).toLowerCase()} `;
+    const claimHits = detectTaxonomyClusters(claimTextNorm);
+
+    // Verifica sobreposicao ESPECIFICA de intervencao/farmaco/escore entre a publicacao e esta claim
+    const sharedInterventions: string[] = [];
+    for (const term of pubAllInterventions) {
+      if (containsTermWithBoundaries(claimTextNorm, term)) {
+        sharedInterventions.push(term);
+      }
+    }
+    // Tambem verifica termos de intervencao presentes nos clusters da propria claim contra o titulo da publicacao
+    for (const ch of claimHits) {
+      for (const term of ch.cluster.interventionDrugTerms) {
+        const clean = stripAccents(term).toLowerCase();
+        if (
+          !sharedInterventions.includes(clean) &&
+          containsTermWithBoundaries(claimTextNorm, clean) &&
+          containsTermWithBoundaries(pubNormFull, clean)
+        ) {
+          sharedInterventions.push(clean);
+        }
+      }
+    }
+
+    const claimTokens = tokenizeSignificantWords(claimTextNorm);
+    const specificSharedWords: string[] = [];
     for (const t of pubTokens) {
-      if (claimTokens.has(t)) sharedClaimTokens.push(t);
+      if (claimTokens.has(t) && t.length >= 6) specificSharedWords.push(t);
     }
 
     const reasons: string[] = [];
@@ -1182,37 +1334,38 @@ export function analyzeDiscoveredPublication(
     if (linkedToPrevSource && prevSourceMatch) {
       score += 80;
       reasons.push(
-        `Claim vinculada diretamente à fonte anterior "${prevSourceMatch.source.title}".`,
+        `Claim vinculada diretamente à fonte anterior "${prevSourceMatch.source.title}" (${prevSourceMatch.source.publicationYear}).`,
       );
     }
-    if (sharedClaimConcepts.length > 0) {
-      score += 30;
+    if (sharedInterventions.length > 0) {
+      score += 40 + Math.min(20, sharedInterventions.length * 10);
       reasons.push(
-        `Conceito clínico compartilhado na afirmação: ${sharedClaimConcepts.map((c) => c.label).join(", ")}.`,
+        `Intervenção/fármaco/critério específico coincidente na claim: ${sharedInterventions.slice(0, 4).join(", ")}.`,
       );
     }
-    if (sharedClaimTokens.length > 0) {
-      score += Math.min(25, sharedClaimTokens.length * 10);
+    if (specificSharedWords.length >= 2) {
+      score += Math.min(24, specificSharedWords.length * 8);
       reasons.push(
-        `Termos clínicos em comum com a claim: ${sharedClaimTokens.slice(0, 5).join(", ")}.`,
+        `Termos clínicos específicos coincidentes na claim: ${specificSharedWords.slice(0, 4).join(", ")}.`,
       );
     }
 
-    // Se e uma atualizacao de diretriz para o mesmo capitulo, todas as claims ligadas a fonte anterior
-    // ou com afinidade semantica entram; evita incluir claims sem vinculo e sem sobreposicao de termo
-    if (
-      score >= 30 ||
-      (inMatchedChapter &&
-        (documentType === "guideline_update" ||
-          documentType === "new_guideline" ||
-          documentType === "brazilian_protocol_update"))
-    ) {
-      if (reasons.length === 0) {
-        reasons.push(
-          `Claim pertencente ao capítulo "${claim.diseaseName}", potencialmente revisável diante da diretriz identificada.`,
-        );
-        score = Math.max(score, 25);
-      }
+    // Regra anti-associacao indiscriminada:
+    // - Se vinculada a fonte anterior (em diretriz/protocolo/retratacao/errata): incluir.
+    // - Se houver sobreposicao especifica de intervencao/farmaco OU >= 2 termos especificos: incluir.
+    // - Se for diretriz/consenso oficial (guideline_consensus / official_protocol_regulatory) cobrindo
+    //   o capitulo inteiro sem fonte anterior vinculada ainda, vincular ate 3 claims mais aderentes
+    //   explicitando "revisao abrangente de diretriz"; para estudos observacionais/revisoes/ensaios sem
+    //   sobreposicao especifica, NAO associar todas as claims!
+    const isFullGuidelineOverChapter =
+      inMatchedChapter &&
+      (evidenceTier === "guideline_consensus" ||
+        evidenceTier === "official_protocol_regulatory") &&
+      (documentType === "new_guideline" ||
+        documentType === "guideline_update" ||
+        documentType === "brazilian_protocol_update");
+
+    if (score >= 40) {
       matchedClaims.push({
         claimId: claim.id,
         diseaseId: claim.diseaseId,
@@ -1225,14 +1378,47 @@ export function analyzeDiscoveredPublication(
         reasons,
         brazilianAlignmentStatus: brStatusByClaim.get(claim.id) ?? null,
       });
+    } else if (isFullGuidelineOverChapter && !prevSourceMatch) {
+      matchedClaims.push({
+        claimId: claim.id,
+        diseaseId: claim.diseaseId,
+        diseaseName: claim.diseaseName,
+        statementExcerpt:
+          claim.statementText.length > 180
+            ? `${claim.statementText.slice(0, 177)}...`
+            : claim.statementText,
+        matchScore: 35,
+        reasons: [
+          `Diretriz/protocolo abrangente do capítulo "${claim.diseaseName}" — verificar se esta recomendação foi revisada no documento integral.`,
+        ],
+        brazilianAlignmentStatus: brStatusByClaim.get(claim.id) ?? null,
+      });
     }
   }
 
   matchedClaims.sort((a, b) => b.matchScore - a.matchScore);
-  const topClaims = matchedClaims.slice(0, 12);
+  const topClaims = matchedClaims.slice(0, prevSourceMatch ? 10 : 5);
 
-  // 3. Especialidades relacionadas
+  // 3. Confianca explicavel da correspondencia (5 niveis da Secao 5.1)
+  let matchConfidence: MonitoringMatchConfidence = "uncertain_match";
+  if (prevSourceMatch?.isDirect || exactExisting) {
+    matchConfidence = "direct_match";
+  } else if (
+    matchedChapters.some((c) => c.matchScore >= 70) ||
+    (matchedChapters.length > 0 && topClaims.some((cl) => cl.matchScore >= 50))
+  ) {
+    matchConfidence = "strong_clinical_match";
+  } else if (matchedChapters.length > 0) {
+    matchConfidence = "probable_clinical_match";
+  } else if (pubHits.length > 0 || orgMatch) {
+    matchConfidence = "weak_thematic_match";
+  } else {
+    matchConfidence = "uncertain_match";
+  }
+
+  // 4. Especialidades relacionadas (via capitulos, clusters ou organizacao)
   const specialtyById = new Map(catalog.specialties.map((s) => [s.id, s]));
+  const specialtyBySlug = new Map(catalog.specialties.map((s) => [s.slug, s]));
   const matchedSpecialtiesMap = new Map<
     string,
     { specialtyId: string; name: string; reason: string }
@@ -1244,6 +1430,16 @@ export function analyzeDiscoveredPublication(
       name: ch.specialtyName,
       reason: `Especialidade do capítulo relacionado (${ch.name}).`,
     });
+  }
+  for (const hit of pubHits) {
+    const sp = specialtyBySlug.get(hit.cluster.specialtySlug);
+    if (sp && !matchedSpecialtiesMap.has(sp.id)) {
+      matchedSpecialtiesMap.set(sp.id, {
+        specialtyId: sp.id,
+        name: sp.name,
+        reason: `Cluster clínico [${hit.cluster.id}]: ${hit.cluster.label}.`,
+      });
+    }
   }
   if (matchedSpecialtiesMap.size === 0 && orgMatch) {
     for (const spId of orgMatch.org.specialtyIds.slice(0, 3)) {
@@ -1265,34 +1461,7 @@ export function analyzeDiscoveredPublication(
     matchedSpecialties[0]?.specialtyId ??
     null;
 
-  // 4. Comparacao de versoes + Contexto Brasil vs Internacional + Classificacao de impacto
-  const versionComparison = buildVersionComparison(
-    pub,
-    prevSourceMatch?.source ?? null,
-  );
-  const impactedDiseaseIds = matchedChapters.map((c) => c.diseaseId);
-  const impactedClaimIds = topClaims.map((c) => c.claimId);
-
-  const brazilianContext = buildBrazilianMonitoringContext(
-    pub,
-    orgMatch?.org ?? null,
-    documentType,
-    impactedDiseaseIds,
-    impactedClaimIds,
-    catalog,
-  );
-
-  const impact = classifyMonitoringImpact({
-    documentType,
-    isPreprint: Boolean(pub.isPreprintFlag),
-    hasPreviousSource: Boolean(prevSourceMatch),
-    matchedChapters,
-    matchedClaims: topClaims,
-  });
-
-  // Guarda temporal: publicacao mais antiga do que as fontes vigentes ja vinculadas
-  // aos capitulos afetados (ex.: 2011 vs GOLD 2027) NAO deve gerar alerta de atualizacao
-  // (exceto retratacoes, erratas ou expressoes de preocupacao).
+  // 5. Guarda temporal (nao abrir alerta de atualizacao para publicacao mais antiga que fonte vigente)
   const isSafetyOrIntegrityNotice =
     documentType === "retraction" ||
     documentType === "erratum" ||
@@ -1317,6 +1486,10 @@ export function analyzeDiscoveredPublication(
         dedupKey,
         alreadyRegisteredSourceId: null,
         documentType,
+        evidenceTier,
+        matchConfidence,
+        nationalStage,
+        pharmacologyImpact: false,
         eventType,
         impactLevel: "informative",
         organizationId: orgMatch?.org.id ?? null,
@@ -1324,9 +1497,9 @@ export function analyzeDiscoveredPublication(
         previousSourceId: null,
         impactedDiseaseIds: [],
         impactedClaimIds: [],
-        comparisonAvailability: versionComparison.availability,
+        comparisonAvailability: "metadata_only",
         alertTitle: pub.title,
-        alertSummary: `Publicação anterior (${pub.publicationYear}) às fontes vigentes já cadastradas no capítulo (${newestActiveSourceYear}); ignorada como atualização.`,
+        alertSummary: `Publicação anterior (${pub.publicationYear}) às fontes vigentes já cadastradas (${newestActiveSourceYear}).`,
         matchDetails: {},
         shouldCreateAlert: false,
         skipReason: `Publicação de ${pub.publicationYear} anterior à referência vigente (${newestActiveSourceYear}).`,
@@ -1334,17 +1507,61 @@ export function analyzeDiscoveredPublication(
     }
   }
 
-  // Se houver restricao de especialidade e nao houve correspondencia com a especialidade nem com a org, rejeita
+  // 6. Filtro anti-ruido: rejeita estudos 'other' / observacionais sem nenhum capitulo,
+  // sem organizacao de diretriz e sem sinal nacional/regulatorio/retratacao
+  const isNationalOfficialProvider =
+    pub.provider === "conitec_portal" ||
+    pub.provider === "ms_rss" ||
+    pub.provider === "anvisa_dados_abertos" ||
+    pub.provider === "br_societies_openalex";
+
   if (
-    options.restrictToSpecialtyId &&
+    !isNationalOfficialProvider &&
+    !isSafetyOrIntegrityNotice &&
     matchedChapters.length === 0 &&
-    !orgMatch?.org.specialtyIds.includes(options.restrictToSpecialtyId)
+    evidenceTier !== "guideline_consensus" &&
+    evidenceTier !== "official_protocol_regulatory"
   ) {
     return {
       publication: pub,
       dedupKey,
       alreadyRegisteredSourceId: null,
       documentType,
+      evidenceTier,
+      matchConfidence,
+      nationalStage,
+      pharmacologyImpact: false,
+      eventType,
+      impactLevel: "informative",
+      organizationId: orgMatch?.org.id ?? null,
+      specialtyId: primarySpecialtyId,
+      previousSourceId: null,
+      impactedDiseaseIds: [],
+      impactedClaimIds: [],
+      comparisonAvailability: "metadata_only",
+      alertTitle: pub.title,
+      alertSummary: "Publicação sem correspondência clínica segura nem hierarquia de diretriz (filtrada como ruído).",
+      matchDetails: {},
+      shouldCreateAlert: false,
+      skipReason: "Sem correspondência clínica segura nem relevância de diretriz/protocolo.",
+    };
+  }
+
+  // Restricao de especialidade explicita
+  if (
+    options.restrictToSpecialtyId &&
+    matchedChapters.length === 0 &&
+    !matchedSpecialties.some((s) => s.specialtyId === options.restrictToSpecialtyId)
+  ) {
+    return {
+      publication: pub,
+      dedupKey,
+      alreadyRegisteredSourceId: null,
+      documentType,
+      evidenceTier,
+      matchConfidence: "uncertain_match",
+      nationalStage,
+      pharmacologyImpact: false,
       eventType,
       impactLevel: "informative",
       organizationId: orgMatch?.org.id ?? null,
@@ -1352,7 +1569,7 @@ export function analyzeDiscoveredPublication(
       previousSourceId: null,
       impactedDiseaseIds: [],
       impactedClaimIds: [],
-      comparisonAvailability: versionComparison.availability,
+      comparisonAvailability: "metadata_only",
       alertTitle: pub.title,
       alertSummary: "Publicação fora da especialidade filtrada (sem afinidade clínica).",
       matchDetails: {},
@@ -1360,6 +1577,48 @@ export function analyzeDiscoveredPublication(
       skipReason: "Fora do escopo da especialidade selecionada.",
     };
   }
+
+  // 7. Ponte de farmacologia e seguranca medicamentosa (Secao 9 — sem inventar medicamentos)
+  const matchesRegisteredMedication = Boolean(
+    catalog.activeMedicationNames?.some(
+      (med) => med.length >= 4 && containsTermWithBoundaries(pubNormFull, med),
+    ),
+  );
+  const pharmacologyImpact =
+    Boolean(pub.pharmacologySignal) ||
+    pub.provider === "anvisa_dados_abertos" ||
+    documentType === "regulatory_change" ||
+    PHARMACOLOGY_SAFETY_REGEX.test(pubNormFull) ||
+    matchesRegisteredMedication ||
+    pubAllInterventions.size > 0;
+
+  // 8. Comparacao de versoes, Contexto Brasil e Classificacao de Impacto
+  const versionComparison = buildVersionComparison(
+    pub,
+    prevSourceMatch?.source ?? null,
+  );
+  const impactedDiseaseIds = matchedChapters.map((c) => c.diseaseId);
+  const impactedClaimIds = topClaims.map((c) => c.claimId);
+
+  const brazilianContext = buildBrazilianMonitoringContext(
+    pub,
+    orgMatch?.org ?? null,
+    documentType,
+    impactedDiseaseIds,
+    impactedClaimIds,
+    catalog,
+  );
+
+  const impact = classifyMonitoringImpact({
+    documentType,
+    evidenceTier,
+    matchConfidence,
+    nationalStage,
+    isPreprint: Boolean(pub.isPreprintFlag),
+    hasPreviousSource: Boolean(prevSourceMatch),
+    matchedChapters,
+    matchedClaims: topClaims,
+  });
 
   const orgPrefix = orgMatch?.org.acronym
     ? `[${orgMatch.org.acronym}] `
@@ -1371,6 +1630,9 @@ export function analyzeDiscoveredPublication(
   const summaryParts: string[] = [
     `Descoberto via ${pub.provider.toUpperCase()}${pub.publicationYear ? ` (${pub.publicationYear})` : ""}.`,
   ];
+  if (nationalStage) {
+    summaryParts.push(`Estágio nacional: ${nationalStage}.`);
+  }
   if (prevSourceMatch) {
     summaryParts.push(
       `Relacionado à fonte anterior "${prevSourceMatch.source.title}" (${prevSourceMatch.source.publicationYear}).`,
@@ -1378,11 +1640,16 @@ export function analyzeDiscoveredPublication(
   }
   if (matchedChapters.length > 0) {
     summaryParts.push(
-      `${matchedChapters.length} capítulo(s) e ${topClaims.length} claim(s) potencialmente afetado(s): ${matchedChapters.map((c) => c.name).join(", ")}.`,
+      `Confiança '${matchConfidence}': ${matchedChapters.length} capítulo(s) (${matchedChapters.map((c) => c.name).join(", ")}) e ${topClaims.length} claim(s) específica(s).`,
     );
   } else {
     summaryParts.push(
-      "Nenhum capítulo atual diretamente afetado por correspondência clínica segura (registro informativo/triagem).",
+      `Confiança '${matchConfidence}': registro monitorado para triagem editorial sem afirmação de impacto em claim específica.`,
+    );
+  }
+  if (pharmacologyImpact) {
+    summaryParts.push(
+      "Sinal de farmacologia/segurança medicamentosa sinalizado para verificação editorial.",
     );
   }
   summaryParts.push(
@@ -1431,7 +1698,11 @@ export function analyzeDiscoveredPublication(
     brazilianContext,
     impactRationale: {
       level: impact.level,
-      reasons: impact.reasons,
+      reasons: [
+        `Confiança da correspondência: ${matchConfidence}.`,
+        `Hierarquia documental: ${evidenceTier}.`,
+        ...impact.reasons,
+      ],
       automatedAnalysisOnly: true,
       aiSuggestion: null,
     },
@@ -1443,6 +1714,10 @@ export function analyzeDiscoveredPublication(
     dedupKey,
     alreadyRegisteredSourceId: null,
     documentType,
+    evidenceTier,
+    matchConfidence,
+    nationalStage,
+    pharmacologyImpact,
     eventType,
     impactLevel: impact.level,
     organizationId: orgMatch?.org.id ?? null,

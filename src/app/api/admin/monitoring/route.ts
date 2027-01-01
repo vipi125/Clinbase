@@ -11,6 +11,7 @@ import {
   triageMonitoringEvent,
   type MonitoringEventStatus,
   type MonitoringImpactLevel,
+  type MonitoringMatchConfidence,
 } from "@/services/evidence";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +34,12 @@ export async function GET(request: Request): Promise<Response> {
       status:
         (searchParams.get("status") as MonitoringEventStatus | null) ||
         undefined,
+      matchConfidence:
+        (searchParams.get(
+          "matchConfidence",
+        ) as MonitoringMatchConfidence | null) || undefined,
+      nationalOnly: searchParams.get("nationalOnly") === "true",
+      pharmacologyOnly: searchParams.get("pharmacologyOnly") === "true",
       diseaseId: searchParams.get("diseaseId") || undefined,
       periodDays:
         periodDays !== undefined && Number.isFinite(periodDays)

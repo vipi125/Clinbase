@@ -7,6 +7,8 @@ import {
   type AuthenticatedActorContext,
   type AuthenticatedActorRole,
   type DatabaseActorRole,
+  type RuntimeActorContext,
+  type SystemMonitorActorContext,
   type VerifiedActorContext,
 } from "./internal/verified-actor";
 
@@ -18,6 +20,8 @@ export {
   type AuthenticatedActorContext,
   type AuthenticatedActorRole,
   type DatabaseActorRole,
+  type RuntimeActorContext,
+  type SystemMonitorActorContext,
   type VerifiedActorContext,
 };
 
@@ -32,7 +36,7 @@ export type ActorContext = VerifiedActorContext;
  */
 export function assertValidActorContext(
   actor: unknown,
-): asserts actor is VerifiedActorContext {
+): asserts actor is RuntimeActorContext {
   if (!actor || typeof actor !== "object") {
     throw new Error("ActorContext must be a verified non-null object.");
   }
@@ -43,7 +47,16 @@ export function assertValidActorContext(
     );
   }
 
-  const candidate = actor as Partial<VerifiedActorContext>;
+  const candidate = actor as Partial<RuntimeActorContext>;
+
+  if (candidate.kind === "system_monitor") {
+    if (candidate.role !== "system_monitor" || candidate.actorId !== null) {
+      throw new Error(
+        "SystemMonitor ActorContext must have role='system_monitor' and actorId=null.",
+      );
+    }
+    return;
+  }
 
   if (
     typeof candidate.role !== "string" ||
