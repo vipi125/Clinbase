@@ -29,8 +29,12 @@ export default async function AdminLibraryOverviewPage() {
       published: acc.published + sp.published,
       trackedClaims: acc.trackedClaims + sp.trackedClaims,
       claimsWithoutSource: acc.claimsWithoutSource + sp.claimsWithoutSource,
-      incompleteLocations: acc.incompleteLocations + sp.incompleteLocations,
+      exactLocations: acc.exactLocations + sp.exactLocations,
+      partialLocations: acc.partialLocations + sp.partialLocations,
+      unverifiedLocations: acc.unverifiedLocations + sp.unverifiedLocations,
+      groundedBrazil: acc.groundedBrazil + sp.groundedBrazilianApplicability,
       pendingBrazil: acc.pendingBrazil + sp.pendingBrazilianApplicability,
+      identifiedUpdates: acc.identifiedUpdates + sp.identifiedUpdates,
     }),
     {
       withChapters: 0,
@@ -39,8 +43,12 @@ export default async function AdminLibraryOverviewPage() {
       published: 0,
       trackedClaims: 0,
       claimsWithoutSource: 0,
-      incompleteLocations: 0,
+      exactLocations: 0,
+      partialLocations: 0,
+      unverifiedLocations: 0,
+      groundedBrazil: 0,
       pendingBrazil: 0,
+      identifiedUpdates: 0,
     },
   );
 
@@ -66,8 +74,8 @@ export default async function AdminLibraryOverviewPage() {
         </Link>
       </header>
 
-      {/* Indicadores objetivos de cobertura e pendencias cientificas */}
-      <dl className="grid grid-cols-2 gap-4 border-b border-[var(--color-border-subtle)] pb-5 text-xs sm:grid-cols-4">
+      {/* Indicadores objetivos de maturidade cientifica (sem pontuacao artificial) */}
+      <dl className="grid grid-cols-2 gap-4 border-b border-[var(--color-border-subtle)] pb-5 text-xs sm:grid-cols-5">
         <div>
           <dt className="text-[11px] text-[var(--color-text-muted)]">
             Especialidades com temas
@@ -77,13 +85,13 @@ export default async function AdminLibraryOverviewPage() {
           </dd>
           <p className="text-[11px] text-[var(--color-text-secondary)]">
             {totals.published} publicado(s) · {totals.drafts} rascunho(s) ·{" "}
-            {totals.inReview} em revisão
+            {totals.inReview} em revisão humana
           </p>
         </div>
 
         <div>
           <dt className="text-[11px] text-[var(--color-text-muted)]">
-            Afirmações rastreadas
+            Afirmações clínicas
           </dt>
           <dd className="tabular-clinical mt-0.5 font-mono text-lg font-semibold text-[var(--color-brand-primary)]">
             {totals.trackedClaims}
@@ -95,28 +103,49 @@ export default async function AdminLibraryOverviewPage() {
 
         <div>
           <dt className="text-[11px] text-[var(--color-text-muted)]">
-            Localizações incompletas
+            Localização documental
           </dt>
           <dd className="tabular-clinical mt-0.5 font-mono text-lg font-semibold text-[var(--color-brand-primary)]">
-            {totals.incompleteLocations}
+            {totals.exactLocations} exata(s)
           </dd>
           <p className="text-[11px] text-[var(--color-text-secondary)]">
-            Parciais ou pendentes de página exata
+            {totals.partialLocations} parcial(is) · {totals.unverifiedLocations}{" "}
+            não verificada(s)
           </p>
         </div>
 
         <div>
           <dt className="text-[11px] text-[var(--color-text-muted)]">
-            Aplicabilidade BR pendente
+            Aplicabilidade brasileira
           </dt>
           <dd className="tabular-clinical mt-0.5 font-mono text-lg font-semibold text-[var(--color-brand-primary)]">
-            {totals.pendingBrazil}
+            {totals.groundedBrazil} fundamentada(s)
           </dd>
           <p className="text-[11px] text-[var(--color-text-secondary)]">
-            Sem avaliação ou em verificação regulatória
+            {totals.pendingBrazil} pendente(s) de documento/avaliação
+          </p>
+        </div>
+
+        <div>
+          <dt className="text-[11px] text-[var(--color-text-muted)]">
+            Atualizações identificadas
+          </dt>
+          <dd className="tabular-clinical mt-0.5 font-mono text-lg font-semibold text-[var(--color-brand-primary)]">
+            {totals.identifiedUpdates}
+          </dd>
+          <p className="text-[11px] text-[var(--color-text-secondary)]">
+            Fontes substituídas/alertadas para revisão humana
           </p>
         </div>
       </dl>
+
+      <p className="text-[11px] text-[var(--color-text-muted)]">
+        Transparência editorial: verificação documental e checagem automatizada{" "}
+        <strong className="font-medium text-[var(--color-text-secondary)]">
+          não equivalem a revisão clínica humana
+        </strong>
+        . Nenhum rascunho é publicado automaticamente.
+      </p>
 
       <div className="overflow-x-auto border-y border-[var(--color-border-subtle)]">
         <table className="w-full border-collapse text-left text-xs">
@@ -141,7 +170,10 @@ export default async function AdminLibraryOverviewPage() {
                 Afirmações
               </th>
               <th scope="col" className="px-3 py-2.5 text-right font-semibold">
-                Pendências (Loc/BR)
+                Localização (Ex/Pa/NV)
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-right font-semibold">
+                BR (Fund/Pend)
               </th>
               <th scope="col" className="px-3 py-2.5 text-right font-semibold">
                 Ações
@@ -178,7 +210,17 @@ export default async function AdminLibraryOverviewPage() {
                   )}
                 </td>
                 <td className="tabular-clinical px-3 py-3 text-right font-mono text-[var(--color-text-muted)]">
-                  {sp.incompleteLocations} / {sp.pendingBrazilianApplicability}
+                  {sp.exactLocations}/{sp.partialLocations}/
+                  {sp.unverifiedLocations}
+                </td>
+                <td className="tabular-clinical px-3 py-3 text-right font-mono text-[var(--color-text-muted)]">
+                  {sp.groundedBrazilianApplicability}/
+                  {sp.pendingBrazilianApplicability}
+                  {sp.identifiedUpdates > 0 && (
+                    <span className="ml-1 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                      · {sp.identifiedUpdates} atualiz.
+                    </span>
+                  )}
                 </td>
                 <td className="px-3 py-3 text-right">
                   <div className="inline-flex items-center gap-3">

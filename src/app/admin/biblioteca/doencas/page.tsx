@@ -23,6 +23,28 @@ function formatShortDate(iso: string): string {
   }).format(date);
 }
 
+function formatHumanReviewStage(
+  stage:
+    | "draft_unreviewed"
+    | "in_human_review"
+    | "human_approved_pending_publish"
+    | "published_human_reviewed"
+    | "archived",
+): string {
+  switch (stage) {
+    case "published_human_reviewed":
+      return "Revisado por humano e publicado";
+    case "human_approved_pending_publish":
+      return "Aprovado por revisor — aguarda publicação";
+    case "in_human_review":
+      return "Em revisão clínica humana";
+    case "archived":
+      return "Arquivado";
+    default:
+      return "Preparado (aguarda revisão humana)";
+  }
+}
+
 export default async function AdminDiseasesListPage({
   searchParams,
 }: {
@@ -211,32 +233,23 @@ export default async function AdminDiseasesListPage({
                   </td>
                   <td className="px-3 py-3 text-[11px] text-[var(--color-text-secondary)]">
                     <p className="tabular-clinical font-mono">
-                      {item.linkedSourcesCount} fonte(s) ·{" "}
-                      {item.trackedClaimsCount} afirmação(ões)
+                      Fontes: {item.linkedSourcesCount} ({item.verifiedSourcesCount}{" "}
+                      verif. · {item.confirmedActiveSourcesCount} vigentes) ·{" "}
+                      Afirm.: {item.trackedClaimsCount}
                     </p>
-                    {(item.claimsWithoutSourceCount > 0 ||
-                      item.incompleteLocationsCount > 0 ||
-                      item.pendingBrazilianApplicabilityCount > 0 ||
-                      item.outdatedSourcesCount > 0) && (
-                      <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)]">
-                        {[
-                          item.claimsWithoutSourceCount > 0
-                            ? `${item.claimsWithoutSourceCount} s/ fonte`
-                            : null,
-                          item.incompleteLocationsCount > 0
-                            ? `${item.incompleteLocationsCount} loc. incompleta`
-                            : null,
-                          item.pendingBrazilianApplicabilityCount > 0
-                            ? `${item.pendingBrazilianApplicabilityCount} BR pendente`
-                            : null,
-                          item.outdatedSourcesCount > 0
-                            ? `${item.outdatedSourcesCount} fonte(s) >5a/alerta`
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    )}
+                    <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)]">
+                      Loc.: {item.exactLocationsCount} exata ·{" "}
+                      {item.partialLocationsCount} parcial ·{" "}
+                      {item.unverifiedLocationsCount} n/verif. | BR:{" "}
+                      {item.groundedBrazilianApplicabilityCount} fund. ·{" "}
+                      {item.pendingBrazilianApplicabilityCount} pend.
+                      {item.claimsWithoutSourceCount > 0
+                        ? ` · ${item.claimsWithoutSourceCount} s/ fonte`
+                        : ""}
+                      {item.identifiedUpdatesCount > 0
+                        ? ` · ${item.identifiedUpdatesCount} atualização(ões) identificada(s)`
+                        : ""}
+                    </p>
                   </td>
                   <td className="tabular-clinical px-3 py-3 text-[11px] text-[var(--color-text-secondary)]">
                     <p className="font-mono">
@@ -245,10 +258,10 @@ export default async function AdminDiseasesListPage({
                         : "Rascunho v0"}
                     </p>
                     <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)]">
+                      {formatHumanReviewStage(item.humanReviewStage)}
                       {item.lastReviewedAt
-                        ? `Rev. ${formatShortDate(item.lastReviewedAt)}`
-                        : "Aguarda revisão"}
-                      {item.needsReview ? " · Revisar" : ""}
+                        ? ` · ${formatShortDate(item.lastReviewedAt)}`
+                        : ""}
                     </p>
                   </td>
                   <td className="px-3 py-3 text-right">

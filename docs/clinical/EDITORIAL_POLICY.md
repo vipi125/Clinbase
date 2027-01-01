@@ -60,3 +60,11 @@ Em toda página de Doença, Medicamento ou Prescrição, o usuário visualiza:
 - **Botão "Ver histórico de alterações"** (exibindo a lista de versões e seus resumos de mudança).
 - **Lista completa de referências** com instituição, título, ano, versão, citação ABNT e Vancouver, localização exata na fonte, data da última verificação documental e link oficial.
 - **Monitoramento de atualizações científicas (`scientific_monitoring_events`):** segue estritamente o fluxo `Detecção → Verificação documental → Análise de impacto (5 níveis: Informativo a Crítico) → Alerta editorial → Revisão humana`. Nenhum evento de monitoramento, retratação ou nova diretriz altera automaticamente capítulos publicados.
+
+---
+
+## 5. Critérios de Maturidade Científica e Transparência no Painel Editorial *(Etapa 4)*
+
+A maturidade de cada capítulo é acompanhada no painel editorial (`/admin/biblioteca` e `/admin/biblioteca/doencas`) por **12 indicadores objetivos auditáveis**, **sem pontuação global artificial** e **sem atribuição automática de selo de qualidade ou prontidão para publicação**:
+
+1. Fontes vinculadas; 2. Fontes documentalmente verificadas; 3. Fontes com vigência ativa confirmada (sem regra automática de obsolescência por idade); 4. Afirmações com e sem fonte vinculada; 5. Afirmações com localização `exact`; 6. Afirmações com localização `partial`; 7. Afirmações `unverified`; 8. Aplicabilidade brasileira fundamentada; 9. Aplicabilidade brasileira pendente; 10. Atualizações/alertas identificados (`superseded`/`retracted`/`scientific_monitoring_events`); 11. Pendências editoriais; 12. Estágio real de **revisão clínica humana** (distinguindo claramente *pesquisado*, *verificado documentalmente*, *preparado em rascunho*, *avaliado automaticamente*, *revisado por humano*, *aprovado* e *publicado*).

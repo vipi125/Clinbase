@@ -121,9 +121,12 @@ describe("CLINBASE — Etapa 3 (Expansao Editorial 29 Especialidades e Indicador
       }
       if (/from\s+"brazilian_applicability_assessments"/i.test(text)) {
         return [
-          ["cl-1", "aligned"],
-          ["cl-2", "under_national_evaluation"],
+          ["cl-1", "aligned", "src-br-1", null],
+          ["cl-2", "under_national_evaluation", null, null],
         ];
+      }
+      if (/from\s+"content_sources"/i.test(text)) {
+        return [];
       }
       return [];
     });
@@ -142,8 +145,13 @@ describe("CLINBASE — Etapa 3 (Expansao Editorial 29 Especialidades e Indicador
       catalogInternationalOrgs: 4,
       trackedClaims: 1,
       claimsWithoutSource: 0,
+      exactLocations: 1,
+      partialLocations: 0,
+      unverifiedLocations: 0,
       incompleteLocations: 0,
+      groundedBrazilianApplicability: 1,
       pendingBrazilianApplicability: 0,
+      identifiedUpdates: 0,
     });
     expect(overview[1]).toMatchObject({
       slug: "nefrologia",
@@ -153,8 +161,13 @@ describe("CLINBASE — Etapa 3 (Expansao Editorial 29 Especialidades e Indicador
       catalogInternationalOrgs: 3,
       trackedClaims: 2,
       claimsWithoutSource: 1,
+      exactLocations: 0,
+      partialLocations: 1,
+      unverifiedLocations: 0,
       incompleteLocations: 1,
+      groundedBrazilianApplicability: 0,
       pendingBrazilianApplicability: 2,
+      identifiedUpdates: 0,
     });
     expect(mock.isEnded()).toBe(true);
   });
@@ -211,10 +224,13 @@ describe("CLINBASE — Etapa 3 (Expansao Editorial 29 Especialidades e Indicador
       }
       if (/from\s+"content_sources"/i.test(text)) {
         return [
-          [DIS_ICFER, currentYear - 1, "verified", null],
-          [DIS_DRC, currentYear - 7, "verified", null],
-          [DIS_DRC, currentYear - 2, "superseded", "src-nova"],
+          [DIS_ICFER, "src-1", currentYear - 1, "verified", null],
+          [DIS_DRC, "src-2", currentYear - 7, "verified", null],
+          [DIS_DRC, "src-3", currentYear - 2, "superseded", "src-nova"],
         ];
+      }
+      if (/from\s+"scientific_monitoring_events"/i.test(text)) {
+        return [];
       }
       if (/from\s+"clinical_claims"/i.test(text)) {
         return [
@@ -231,8 +247,8 @@ describe("CLINBASE — Etapa 3 (Expansao Editorial 29 Especialidades e Indicador
       }
       if (/from\s+"brazilian_applicability_assessments"/i.test(text)) {
         return [
-          ["cl-ok", "aligned"],
-          ["cl-partial", "regulatory_pending_verification"],
+          ["cl-ok", "aligned", "src-br-1", null],
+          ["cl-partial", "regulatory_pending_verification", null, null],
         ];
       }
       return [];
@@ -249,11 +265,19 @@ describe("CLINBASE — Etapa 3 (Expansao Editorial 29 Especialidades e Indicador
     const icfer = items.find((i) => i.id === DIS_ICFER);
     expect(icfer).toMatchObject({
       linkedSourcesCount: 1,
+      verifiedSourcesCount: 1,
+      confirmedActiveSourcesCount: 1,
       trackedClaimsCount: 1,
       claimsWithoutSourceCount: 0,
+      exactLocationsCount: 1,
+      partialLocationsCount: 0,
+      unverifiedLocationsCount: 0,
       incompleteLocationsCount: 0,
+      groundedBrazilianApplicabilityCount: 1,
       pendingBrazilianApplicabilityCount: 0,
+      identifiedUpdatesCount: 0,
       outdatedSourcesCount: 0,
+      humanReviewStage: "published_human_reviewed",
       needsReview: false,
     });
 
@@ -261,11 +285,20 @@ describe("CLINBASE — Etapa 3 (Expansao Editorial 29 Especialidades e Indicador
     expect(drc).toMatchObject({
       editorialStatus: "draft",
       linkedSourcesCount: 2,
+      verifiedSourcesCount: 1,
+      confirmedActiveSourcesCount: 1,
       trackedClaimsCount: 2,
       claimsWithoutSourceCount: 1,
+      exactLocationsCount: 0,
+      partialLocationsCount: 1,
+      unverifiedLocationsCount: 0,
       incompleteLocationsCount: 1,
+      groundedBrazilianApplicabilityCount: 0,
       pendingBrazilianApplicabilityCount: 2,
-      outdatedSourcesCount: 2,
+      // Apenas a fonte formalmente superseded conta como atualizacao identificada (sem regra automatica de 5 anos!)
+      identifiedUpdatesCount: 1,
+      outdatedSourcesCount: 1,
+      humanReviewStage: "draft_unreviewed",
       needsReview: true,
     });
   });

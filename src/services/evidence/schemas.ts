@@ -120,6 +120,74 @@ export const createClaimSourceLinkSchema = z
     locatorInstructions: OPTIONAL_TEXT(600),
     excerptNote: OPTIONAL_TEXT(600),
   })
+  .strict()
+  .refine(
+    (d) => {
+      if (d.precision !== "exact") return true;
+      return Boolean(
+        d.documentPage ||
+          d.viewerPage ||
+          d.sectionLabel ||
+          d.subsectionLabel ||
+          d.recommendationNumber ||
+          d.tableLabel ||
+          d.figureLabel,
+      );
+    },
+    {
+      message:
+        "Localização 'exact' exige ao menos página, seção, subseção, tabela, figura ou número de recomendação confirmado no documento original.",
+    },
+  );
+
+export const updateClaimSourceLinkSchema = z
+  .object({
+    sourceId: UUID.optional(),
+    precision: z.enum(LOCATION_PRECISIONS),
+    documentPage: OPTIONAL_TEXT(60),
+    viewerPage: OPTIONAL_TEXT(60),
+    sectionLabel: OPTIONAL_TEXT(240),
+    subsectionLabel: OPTIONAL_TEXT(240),
+    paragraphLabel: OPTIONAL_TEXT(120),
+    recommendationNumber: OPTIONAL_TEXT(80),
+    tableLabel: OPTIONAL_TEXT(120),
+    figureLabel: OPTIONAL_TEXT(120),
+    supplementLabel: OPTIONAL_TEXT(160),
+    lineReference: OPTIONAL_TEXT(80),
+    deepLinkUrl: OPTIONAL_SAFE_URL,
+    locatorInstructions: OPTIONAL_TEXT(600),
+    excerptNote: OPTIONAL_TEXT(600),
+  })
+  .strict()
+  .refine(
+    (d) => {
+      if (d.precision !== "exact") return true;
+      return Boolean(
+        d.documentPage ||
+          d.viewerPage ||
+          d.sectionLabel ||
+          d.subsectionLabel ||
+          d.recommendationNumber ||
+          d.tableLabel ||
+          d.figureLabel,
+      );
+    },
+    {
+      message:
+        "Localização 'exact' exige ao menos página, seção, subseção, tabela, figura ou número de recomendação confirmado no documento original.",
+    },
+  );
+
+export const markSourceSupersededSchema = z
+  .object({
+    supersededBySourceId: UUID,
+    reason: z
+      .string()
+      .trim()
+      .min(10, "Informe o motivo documental da substituição (mínimo 10 caracteres).")
+      .max(1000),
+    impactLevel: z.enum(MONITORING_IMPACT_LEVELS).optional().default("high"),
+  })
   .strict();
 
 export const upsertBrazilianApplicabilitySchema = z
@@ -140,7 +208,43 @@ export const upsertBrazilianApplicabilitySchema = z
   .strict()
   .refine((d) => Boolean(d.diseaseId || d.claimId), {
     message: "Informe o capítulo (diseaseId) ou a afirmação clínica (claimId).",
-  });
+  })
+  .refine(
+    (d) => {
+      if (d.alignmentStatus !== "divergent") return true;
+      return Boolean(d.divergenceSummary && d.divergenceSummary.length >= 10);
+    },
+    {
+      message:
+        "Classificação 'divergent' exige descrição documental objetiva da divergência em divergenceSummary.",
+    },
+  );
+
+export const updateBrazilianApplicabilitySchema = z
+  .object({
+    alignmentStatus: z.enum(BRAZILIAN_ALIGNMENT_STATUSES),
+    internationalEvidenceNote: OPTIONAL_TEXT(1000),
+    internationalRecommendationNote: OPTIONAL_TEXT(1000),
+    brazilianSocietyNote: OPTIONAL_TEXT(1000),
+    msProtocolNote: OPTIONAL_TEXT(1000),
+    anvisaRegulatoryStatus: OPTIONAL_TEXT(600),
+    susIncorporationStatus: OPTIONAL_TEXT(600),
+    susAvailabilityNote: OPTIONAL_TEXT(600),
+    divergenceSummary: OPTIONAL_TEXT(1200),
+    nationalSourceId: UUID.nullable().optional(),
+    auditReason: OPTIONAL_TEXT(600),
+  })
+  .strict()
+  .refine(
+    (d) => {
+      if (d.alignmentStatus !== "divergent") return true;
+      return Boolean(d.divergenceSummary && d.divergenceSummary.length >= 10);
+    },
+    {
+      message:
+        "Classificação 'divergent' exige descrição documental objetiva da divergência em divergenceSummary.",
+    },
+  );
 
 export const createRenameEntrySchema = z
   .object({

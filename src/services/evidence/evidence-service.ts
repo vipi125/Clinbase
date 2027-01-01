@@ -58,7 +58,10 @@ import {
   createMonitoringEventSchema,
   createRenameEntrySchema,
   enrichSourceMetadataSchema,
+  markSourceSupersededSchema,
   transitionMonitoringEventSchema,
+  updateBrazilianApplicabilitySchema,
+  updateClaimSourceLinkSchema,
   upsertBrazilianApplicabilitySchema,
 } from "./schemas";
 
@@ -1180,6 +1183,14 @@ export async function attachClaimSourceLocation(
   );
 }
 
+export function isGenericPortalIndexUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const normalized = url.trim().replace(/\/+$/, "").toLowerCase();
+  return normalized.endsWith(
+    "/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas",
+  );
+}
+
 export async function createBrazilianApplicabilityAssessment(
   actor: AuthenticatedActorContext,
   rawInput: unknown,
@@ -1195,11 +1206,45 @@ export async function createBrazilianApplicabilityAssessment(
     );
   }
   const input = parsed.data;
+  if (input.alignmentStatus === "aligned" && !input.nationalSourceId) {
+    throw new AdminServiceError(
+      422,
+      "ALIGNED_REQUIRES_NATIONAL_SOURCE",
+      "Classificação 'aligned' exige documento nacional brasileiro específico vinculado em nationalSourceId.",
+    );
+  }
   const runtimeEnv = await resolveAdminRuntimeEnv(options.env);
 
   return withActorTransaction(
     actor,
     async (tx) => {
+      if (input.alignmentStatus === "aligned" && input.nationalSourceId) {
+        const [natSrc] = await tx
+          .select({
+            id: sources.id,
+            scope: sources.scope,
+            url: sources.url,
+            verificationStatus: sources.verificationStatus,
+          })
+          .from(sources)
+          .where(eq(sources.id, input.nationalSourceId))
+          .limit(1);
+
+        if (
+          !natSrc ||
+          natSrc.scope !== "national_br" ||
+          natSrc.verificationStatus === "retracted" ||
+          natSrc.verificationStatus === "superseded" ||
+          isGenericPortalIndexUrl(natSrc.url)
+        ) {
+          throw new AdminServiceError(
+            422,
+            "ALIGNED_REQUIRES_VALID_NATIONAL_DOCUMENT",
+            "Classificação 'aligned' exige documento nacional brasileiro específico, ativo e não substituído/retratado.",
+          );
+        }
+      }
+
       const [created] = await tx
         .insert(brazilianApplicabilityAssessments)
         .values({
@@ -1230,10 +1275,416 @@ export async function createBrazilianApplicabilityAssessment(
         action: "evidence.brazilian_applicability_recorded",
         entityType: input.diseaseId ? "disease" : "clinical_claim",
         entityId: input.diseaseId ?? input.claimId ?? created.id,
-        metadata: { alignmentStatus: input.alignmentStatus },
+        metadata: {
+          alignmentStatus: input.alignmentStatus,
+          nationalSourceId: input.nationalSourceId ?? null,
+        },
       });
 
       return created;
+    },
+    {
+      env: runtimeEnv,
+      localFallbackUrl: options.localFallbackUrl,
+      clientFactory: options.clientFactory,
+    },
+  );
+}
+
+export async function updateClaimSourceLocation(
+  actor: AuthenticatedActorContext,
+  linkId: string,
+  rawInput: unknown,
+  options: RuntimeConnectionOptions = {},
+): Promise<{ readonly id: string; readonly precision: LocationPrecision }> {
+  assertEditorial(actor);
+  const parsed = updateClaimSourceLinkSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new AdminServiceError(
+      400,
+      "VALIDATION_ERROR",
+      parsed.error.issues[0]?.message ?? "Atualização de localização inválida.",
+    );
+  }
+  const input = parsed.data;
+  const runtimeEnv = await resolveAdminRuntimeEnv(options.env);
+
+  return withActorTransaction(
+    actor,
+    async (tx) => {
+      const [existing] = await tx
+        .select({
+          id: claimSourceLinks.id,
+          claimId: claimSourceLinks.claimId,
+          sourceId: claimSourceLinks.sourceId,
+          precision: claimSourceLinks.precision,
+        })
+        .from(claimSourceLinks)
+        .where(eq(claimSourceLinks.id, linkId))
+        .limit(1);
+
+      if (!existing) {
+        throw new AdminServiceError(
+          404,
+          "CLAIM_LINK_NOT_FOUND",
+          "Vínculo de localização não encontrado.",
+        );
+      }
+
+      const [updated] = await tx
+        .update(claimSourceLinks)
+        .set({
+          sourceId: input.sourceId ?? existing.sourceId,
+          precision: input.precision,
+          documentPage: input.documentPage ?? null,
+          viewerPage: input.viewerPage ?? null,
+          sectionLabel: input.sectionLabel ?? null,
+          subsectionLabel: input.subsectionLabel ?? null,
+          paragraphLabel: input.paragraphLabel ?? null,
+          recommendationNumber: input.recommendationNumber ?? null,
+          tableLabel: input.tableLabel ?? null,
+          figureLabel: input.figureLabel ?? null,
+          supplementLabel: input.supplementLabel ?? null,
+          lineReference: input.lineReference ?? null,
+          deepLinkUrl: input.deepLinkUrl ?? null,
+          locatorInstructions: input.locatorInstructions ?? null,
+          excerptNote: input.excerptNote ?? null,
+        })
+        .where(eq(claimSourceLinks.id, linkId))
+        .returning({ id: claimSourceLinks.id, precision: claimSourceLinks.precision });
+
+      if (!updated) {
+        throw new AdminServiceError(
+          403,
+          "CLAIM_LINK_UPDATE_FORBIDDEN",
+          "Não foi possível atualizar a localização (capítulo publicado protegido).",
+        );
+      }
+
+      await tx.insert(auditLogs).values({
+        actorId: actor.actorId,
+        action: "evidence.claim_source_location_updated",
+        entityType: "clinical_claim",
+        entityId: existing.claimId,
+        metadata: {
+          linkId,
+          previousPrecision: existing.precision,
+          newPrecision: input.precision,
+          previousSourceId: existing.sourceId,
+          newSourceId: input.sourceId ?? existing.sourceId,
+        },
+      });
+
+      return { id: updated.id, precision: updated.precision as LocationPrecision };
+    },
+    {
+      env: runtimeEnv,
+      localFallbackUrl: options.localFallbackUrl,
+      clientFactory: options.clientFactory,
+    },
+  );
+}
+
+export async function updateBrazilianApplicabilityAssessment(
+  actor: AuthenticatedActorContext,
+  assessmentId: string,
+  rawInput: unknown,
+  options: RuntimeConnectionOptions = {},
+): Promise<{ readonly id: string; readonly alignmentStatus: BrazilianAlignmentStatus }> {
+  assertEditorial(actor);
+  const parsed = updateBrazilianApplicabilitySchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new AdminServiceError(
+      400,
+      "VALIDATION_ERROR",
+      parsed.error.issues[0]?.message ?? "Atualização de aplicabilidade inválida.",
+    );
+  }
+  const input = parsed.data;
+  if (input.alignmentStatus === "aligned" && !input.nationalSourceId) {
+    throw new AdminServiceError(
+      422,
+      "ALIGNED_REQUIRES_NATIONAL_SOURCE",
+      "Classificação 'aligned' exige documento nacional brasileiro específico vinculado em nationalSourceId.",
+    );
+  }
+  const runtimeEnv = await resolveAdminRuntimeEnv(options.env);
+
+  return withActorTransaction(
+    actor,
+    async (tx) => {
+      const [existing] = await tx
+        .select({
+          id: brazilianApplicabilityAssessments.id,
+          claimId: brazilianApplicabilityAssessments.claimId,
+          diseaseId: brazilianApplicabilityAssessments.diseaseId,
+          alignmentStatus: brazilianApplicabilityAssessments.alignmentStatus,
+          nationalSourceId: brazilianApplicabilityAssessments.nationalSourceId,
+        })
+        .from(brazilianApplicabilityAssessments)
+        .where(eq(brazilianApplicabilityAssessments.id, assessmentId))
+        .limit(1);
+
+      if (!existing) {
+        throw new AdminServiceError(
+          404,
+          "APPLICABILITY_NOT_FOUND",
+          "Avaliação de aplicabilidade brasileira não encontrada.",
+        );
+      }
+
+      if (input.alignmentStatus === "aligned" && input.nationalSourceId) {
+        const [natSrc] = await tx
+          .select({
+            id: sources.id,
+            scope: sources.scope,
+            url: sources.url,
+            verificationStatus: sources.verificationStatus,
+          })
+          .from(sources)
+          .where(eq(sources.id, input.nationalSourceId))
+          .limit(1);
+
+        if (
+          !natSrc ||
+          natSrc.scope !== "national_br" ||
+          natSrc.verificationStatus === "retracted" ||
+          natSrc.verificationStatus === "superseded" ||
+          isGenericPortalIndexUrl(natSrc.url)
+        ) {
+          throw new AdminServiceError(
+            422,
+            "ALIGNED_REQUIRES_VALID_NATIONAL_DOCUMENT",
+            "Classificação 'aligned' exige documento nacional brasileiro específico, ativo e não substituído/retratado.",
+          );
+        }
+      }
+
+      const [updated] = await tx
+        .update(brazilianApplicabilityAssessments)
+        .set({
+          alignmentStatus: input.alignmentStatus,
+          internationalEvidenceNote: input.internationalEvidenceNote ?? undefined,
+          internationalRecommendationNote:
+            input.internationalRecommendationNote ?? undefined,
+          brazilianSocietyNote: input.brazilianSocietyNote ?? undefined,
+          msProtocolNote: input.msProtocolNote ?? undefined,
+          anvisaRegulatoryStatus: input.anvisaRegulatoryStatus ?? undefined,
+          susIncorporationStatus: input.susIncorporationStatus ?? undefined,
+          susAvailabilityNote: input.susAvailabilityNote ?? undefined,
+          divergenceSummary:
+            input.divergenceSummary !== undefined ? input.divergenceSummary : undefined,
+          nationalSourceId:
+            input.nationalSourceId !== undefined ? input.nationalSourceId : undefined,
+          lastVerifiedAt: REVIEWER_ROLES.includes(actor.role) ? new Date() : undefined,
+          verifiedBy: REVIEWER_ROLES.includes(actor.role) ? actor.actorId : undefined,
+          updatedAt: new Date(),
+        })
+        .where(eq(brazilianApplicabilityAssessments.id, assessmentId))
+        .returning({
+          id: brazilianApplicabilityAssessments.id,
+          alignmentStatus: brazilianApplicabilityAssessments.alignmentStatus,
+        });
+
+      if (!updated) {
+        throw new AdminServiceError(
+          403,
+          "APPLICABILITY_UPDATE_FORBIDDEN",
+          "Não foi possível atualizar a aplicabilidade brasileira.",
+        );
+      }
+
+      await tx.insert(auditLogs).values({
+        actorId: actor.actorId,
+        action: "evidence.brazilian_applicability_updated",
+        entityType: existing.claimId ? "clinical_claim" : "disease",
+        entityId: existing.claimId ?? existing.diseaseId ?? assessmentId,
+        metadata: {
+          assessmentId,
+          previousStatus: existing.alignmentStatus,
+          newStatus: input.alignmentStatus,
+          previousNationalSourceId: existing.nationalSourceId,
+          newNationalSourceId: input.nationalSourceId ?? null,
+          auditReason: input.auditReason ?? null,
+        },
+      });
+
+      return {
+        id: updated.id,
+        alignmentStatus: updated.alignmentStatus as BrazilianAlignmentStatus,
+      };
+    },
+    {
+      env: runtimeEnv,
+      localFallbackUrl: options.localFallbackUrl,
+      clientFactory: options.clientFactory,
+    },
+  );
+}
+
+/**
+ * Marca formalmente uma fonte como substituida por edicao mais recente, preservando
+ * todo o historico, gravando log append-only em `source_verification_logs` e abrindo
+ * evento de monitoramento para os capitulos impactados (SEM alterar nem publicar snapshots).
+ */
+export async function markSourceSuperseded(
+  actor: AuthenticatedActorContext,
+  sourceId: string,
+  rawInput: unknown,
+  options: RuntimeConnectionOptions = {},
+): Promise<{
+  readonly sourceId: string;
+  readonly supersededBySourceId: string;
+  readonly monitoringEventId: string;
+  readonly impactedDiseaseCount: number;
+}> {
+  assertReviewer(actor);
+  const parsed = markSourceSupersededSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new AdminServiceError(
+      400,
+      "VALIDATION_ERROR",
+      parsed.error.issues[0]?.message ?? "Parâmetros de substituição de fonte inválidos.",
+    );
+  }
+  const { supersededBySourceId, reason, impactLevel } = parsed.data;
+  if (sourceId === supersededBySourceId) {
+    throw new AdminServiceError(
+      422,
+      "SELF_SUPERSEDE_FORBIDDEN",
+      "Uma fonte não pode substituir a si mesma.",
+    );
+  }
+  const runtimeEnv = await resolveAdminRuntimeEnv(options.env);
+
+  return withActorTransaction(
+    actor,
+    async (tx) => {
+      const [oldSource] = await tx
+        .select({
+          id: sources.id,
+          title: sources.title,
+          institution: sources.institution,
+          publicationYear: sources.publicationYear,
+          verificationStatus: sources.verificationStatus,
+        })
+        .from(sources)
+        .where(eq(sources.id, sourceId))
+        .limit(1);
+
+      if (!oldSource) {
+        throw new AdminServiceError(404, "SOURCE_NOT_FOUND", "Fonte original não encontrada.");
+      }
+
+      const [newSource] = await tx
+        .select({
+          id: sources.id,
+          title: sources.title,
+          url: sources.url,
+          doi: sources.doi,
+          publicationYear: sources.publicationYear,
+        })
+        .from(sources)
+        .where(eq(sources.id, supersededBySourceId))
+        .limit(1);
+
+      if (!newSource) {
+        throw new AdminServiceError(
+          404,
+          "SUCCESSOR_SOURCE_NOT_FOUND",
+          "Fonte sucessora não encontrada.",
+        );
+      }
+
+      await tx
+        .update(sources)
+        .set({
+          verificationStatus: "superseded",
+          supersededBySourceId,
+          lastVerifiedAt: new Date(),
+          lastVerifiedBy: actor.actorId,
+          updatedAt: new Date(),
+        })
+        .where(eq(sources.id, sourceId));
+
+      await tx.insert(sourceVerificationLogs).values({
+        sourceId,
+        previousStatus: oldSource.verificationStatus,
+        newStatus: "superseded",
+        verificationMethod: "scientific_audit_supersession",
+        notes: `${reason} | Sucessora: ${newSource.title} (${newSource.publicationYear})`,
+        verifiedBy: actor.actorId,
+      });
+
+      const directLinks = await tx
+        .select({ entityId: contentSources.entityId })
+        .from(contentSources)
+        .where(
+          and(
+            eq(contentSources.entityType, "disease"),
+            eq(contentSources.sourceId, sourceId),
+          ),
+        );
+      const claimLinks = await tx
+        .select({ diseaseId: clinicalClaims.diseaseId })
+        .from(claimSourceLinks)
+        .innerJoin(clinicalClaims, eq(claimSourceLinks.claimId, clinicalClaims.id))
+        .where(eq(claimSourceLinks.sourceId, sourceId));
+
+      const impactedIds = Array.from(
+        new Set([
+          ...directLinks.map((d) => d.entityId),
+          ...claimLinks.map((c) => c.diseaseId),
+        ]),
+      );
+
+      const dedupKey = `supersede:${sourceId}:${supersededBySourceId}`;
+      const [existingEvent] = await tx
+        .select({ id: scientificMonitoringEvents.id })
+        .from(scientificMonitoringEvents)
+        .where(eq(scientificMonitoringEvents.dedupKey, dedupKey))
+        .limit(1);
+
+      let monitoringEventId = existingEvent?.id;
+      if (!monitoringEventId) {
+        const [createdEvt] = await tx
+          .insert(scientificMonitoringEvents)
+          .values({
+            sourceId,
+            eventType: "source_superseded",
+            impactLevel,
+            status: impactedIds.length > 0 ? "alert_opened" : "verified",
+            title: `Fonte substituída: ${oldSource.institution} (${oldSource.publicationYear}) → ${newSource.publicationYear}`,
+            summary: `${reason} Documento sucessor verificado: "${newSource.title}" (${newSource.publicationYear}). Capítulos impactados exigem revisão clínica humana antes de qualquer publicação.`,
+            externalReferenceUrl: newSource.url ?? null,
+            externalIdentifier: newSource.doi ?? null,
+            dedupKey,
+            impactedDiseaseIds: impactedIds,
+            verifiedAt: new Date(),
+          })
+          .returning({ id: scientificMonitoringEvents.id });
+        monitoringEventId = createdEvt!.id;
+      }
+
+      await tx.insert(auditLogs).values({
+        actorId: actor.actorId,
+        action: "sources.marked_superseded",
+        entityType: "source",
+        entityId: sourceId,
+        metadata: {
+          supersededBySourceId,
+          monitoringEventId,
+          impactedDiseaseCount: impactedIds.length,
+          reason,
+        },
+      });
+
+      return {
+        sourceId,
+        supersededBySourceId,
+        monitoringEventId,
+        impactedDiseaseCount: impactedIds.length,
+      };
     },
     {
       env: runtimeEnv,
