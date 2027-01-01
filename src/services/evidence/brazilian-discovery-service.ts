@@ -39,7 +39,10 @@ const PORTUGUESE_MONTHS = [
 ] as const;
 
 const CLINICAL_RELEVANCE_MS_REGEX =
-  /\b(?:pcdt|protocolo|diretriz|conitec|rename|anvisa|vacina|vacinacao|imunizacao|medicamento|incorporacao|incorpora|tratamento|terapia|rastreamento|cancer|diabetes|hipertensao|insuficiencia cardiaca|dpoc|asma|pneumonia|sepse|tuberculose|hiv|dengue|mpox|influenza|vsr|farmacia popular|ceaf|sus)\b/i;
+  /\b(?:pcdt|protocolo clinico|diretriz|conitec|rename|anvisa|vacina|vacinacao|imunizacao|medicamento|incorporacao|incorpora|tratamento|terapia|rastreamento|oncologia|cancer|diabetes|hipertensao|insuficiencia cardiaca|dpoc|asma|pneumonia|sepse|tuberculose|hiv|dengue|mpox|influenza|vsr|farmacia popular|ceaf|arbovirose|vigilancia epidemiologica|linha de cuidado|nota tecnica)\b/i;
+
+const NON_CLINICAL_MS_EXCLUSION_REGEX =
+  /\b(?:hackathon|pet-saude|educacao pelo trabalho|feminicidio|pacto brasil|premio|concurso|licitacao|inaugura|visita tecnica|orcamento|repasse financeiro|seminario administrativo|comemora|homenagem)\b/i;
 
 const PHARMACOLOGY_SIGNAL_REGEX =
   /\b(?:medicamento|farmaco|bula|farmacovigilancia|vigimed|restricao|anvisa|interacao medicamentosa|contraindicacao|posologia|rename|dispensacao|cmed|suspensao de lote|recolhimento|registro sanitario)\b/i;
@@ -48,6 +51,7 @@ function stripHtmlTags(raw: string): string {
   return raw
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/<[^>]*>/g, " ")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
     .replace(/&lt;/g, "<")
@@ -334,8 +338,12 @@ export async function fetchMinisterioSaudeRss(
         const desc = stripHtmlTags(rawDesc);
         if (!title) continue;
 
-        // Filtra estritamente por relevancia clinica/terapeutica/SUS (rejeita notas cerimoniais)
-        if (!CLINICAL_RELEVANCE_MS_REGEX.test(`${title} ${desc}`)) {
+        // Filtra estritamente por relevancia clinica/terapeutica/SUS (rejeita notas cerimoniais e administrativas)
+        const combinedText = `${title} ${desc}`;
+        if (
+          NON_CLINICAL_MS_EXCLUSION_REGEX.test(combinedText) ||
+          !CLINICAL_RELEVANCE_MS_REGEX.test(combinedText)
+        ) {
           continue;
         }
 
@@ -445,6 +453,12 @@ export async function fetchAnvisaOpenDataChanges(
 
       const lastModRaw = res.headers.get("last-modified");
       const etag = res.headers.get("etag")?.replace(/"/g, "") ?? null;
+      const contentLengthRaw = res.headers.get("content-length");
+      const sizeBytes = contentLengthRaw ? Number(contentLengthRaw) : NaN;
+      const sizeMbLabel =
+        Number.isFinite(sizeBytes) && sizeBytes > 0
+          ? `${(sizeBytes / (1024 * 1024)).toFixed(2)} MB`
+          : null;
       const parsedDate = lastModRaw ? new Date(lastModRaw) : null;
       const isoDate =
         parsedDate && !Number.isNaN(parsedDate.getTime())
@@ -452,16 +466,21 @@ export async function fetchAnvisaOpenDataChanges(
           : null;
       const pubYear = isoDate ? Number(isoDate.slice(0, 4)) : null;
       const versionStamp = isoDate ?? etag ?? "latest";
+      const metadataStampParts = [
+        isoDate,
+        sizeMbLabel,
+        etag ? `ETag ${etag}` : null,
+      ].filter(Boolean);
 
       results.push({
         provider: "anvisa_dados_abertos",
-        title: `${ds.label} — atualização ${versionStamp}`,
+        title: `${ds.label} — atualização de arquivo ${versionStamp}`,
         authors: null,
         journalOrInstitution: "ANVISA — Agência Nacional de Vigilância Sanitária",
         publicationYear: pubYear,
         publishedDate: isoDate,
         updatedDate: isoDate,
-        versionLabel: etag ? `ETag ${etag}` : versionStamp,
+        versionLabel: metadataStampParts.join(" · ") || versionStamp,
         volume: null,
         issue: null,
         pages: null,
@@ -471,8 +490,12 @@ export async function fetchAnvisaOpenDataChanges(
         nctId: null,
         issn: null,
         url: safeUrl,
-        publicationTypes: ["regulatory_document", "anvisa_open_data"],
-        hasFullTextAvailable: true,
+        publicationTypes: [
+          "regulatory_document",
+          "anvisa_open_data",
+          "dataset_metadata_signal",
+        ],
+        hasFullTextAvailable: false,
         officialDocumentId: `${ds.code}:${etag ?? versionStamp}`,
         nationalStageHint: ds.nationalStage,
         pharmacologySignal: true,
@@ -504,11 +527,13 @@ export async function searchBrazilianMedicalSocieties(
   const maxYear = new Date().getUTCFullYear() + 1;
   const minYear = options.minPublicationYear ?? 2025;
 
+  // OpenAlex /works?search= NAO suporta operadores booleanos "OR" — usar termo limpo da especialidade ou periodico BR
+  const primaryJournal = profile?.brazilianJournals[0]?.trim() ?? "";
   const baseQuery =
     customQuery?.trim() ||
-    (profile
-      ? `diretriz brasileira OR consenso brasileiro OR ${profile.brazilianJournals[0] ?? ""}`
-      : "diretriz brasileira OR Brazilian guideline OR consenso brasileiro");
+    (primaryJournal
+      ? primaryJournal
+      : "diretriz brasileira");
 
   const url = `https://api.openalex.org/works?search=${encodeURIComponent(baseQuery)}&filter=primary_location.source.country_code:BR,from_publication_date:${minYear}-01-01,to_publication_date:${maxYear}-12-31&sort=publication_date:desc&per-page=${Math.min(Math.max(limit * 2, 5), 15)}`;
 

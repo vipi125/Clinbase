@@ -424,10 +424,10 @@ export function classifyDiscoveredDocumentType(
     };
   }
 
-  // Estudos observacionais, revisoes sistematicas ou estudos de adesao a diretrizes
-  // NAO devem ser promovidos a 'new_guideline' / 'guideline_update'
-  const isObservationalOrAdherenceStudy =
-    /\b(?:retrospective|cohort study|single-cent(?:re|er)|multicent(?:re|er) .* study|cross-sectional|case report|bibliometric|adherence|compliance with .* guideline|across guideline definitions|prediction|machine learning|nationwide cohort|real-world)\b/.test(
+  // Estudos observacionais, diagnosticos, epidemiologicos, revisoes, comentarios ou estudos
+  // que apenas CITAM/COMPARAM/COMENTAM diretrizes NAO devem ser promovidos a 'new_guideline'/'guideline_update'
+  const isNonGuidelineStudyOrCommentary =
+    /\b(?:retrospective|cohort study|single-cent(?:re|er)|multicent(?:re|er) .* study|cross-sectional|case report|case series|bibliometric|adherence|compliance with .* guideline|guideline concordance|concordance with .* guideline|across guideline definitions|prediction|machine learning|large language models?|comparative evaluation|nationwide cohort|real-world|according to (?:the )?(?:[a-z0-9\-/]+\s+){0,5}guideline|guideline-based|guideline-directed|guideline-concordant|guideline-recommended|guideline highlights|guideline perspectives|comparison of .* (?:guidelines?|protocols?)|comparative analysis of .* (?:guidelines?|protocols?)|differences between .* guidelines?|life cycle of guideline|guideline development|guideline implementation|guideline appraisal|quality of .* guidelines?|after the .* guideline|impact (?:and implications )?of .* guideline|following .* guideline|response to request for modification|letter to the editor|commentary on|methodological limitations|improving awareness|critical review|revisiting the|what is new in|reframing the|from evidence to action|diagnostic accuracy|sensitivity and specificity|roc curve|diagnostic performance|prevalence of|incidence of|epidemiology of|burden of disease|mortality trends|population-based)\b/.test(
       titleLower,
     );
 
@@ -446,10 +446,15 @@ export function classifyDiscoveredDocumentType(
     };
   }
 
+  // Para periodicos brasileiros indexados (br_societies_openalex), exigir indicador formal no TITULO
+  // para distinguir artigo comum de periodico vs. diretriz/consenso oficial de sociedade
+  const guidelineMatchTarget =
+    pub.provider === "br_societies_openalex" ? titleLower : combined;
+
   const isGuidelineLike =
-    !isObservationalOrAdherenceStudy &&
-    /\b(?:practice guideline|clinical practice guideline|guideline|guidelines|diretriz|diretrizes|consensus|consenso|standards of care|global strategy|focused update|official .* statement|preferred practice pattern)\b/.test(
-      combined,
+    !isNonGuidelineStudyOrCommentary &&
+    /\b(?:practice guideline|clinical practice guideline|guideline|guidelines|diretriz|diretrizes|consensus|consenso|posicionamento oficial|position statement|standards of care|global strategy|focused update|official .* statement|preferred practice pattern)\b/.test(
+      guidelineMatchTarget,
     );
 
   if (isGuidelineLike) {
@@ -493,7 +498,7 @@ export function classifyDiscoveredDocumentType(
     };
   }
 
-  if (isObservationalOrAdherenceStudy) {
+  if (isNonGuidelineStudyOrCommentary) {
     return {
       documentType: "other",
       evidenceTier: "observational_study",
@@ -643,7 +648,12 @@ function findPreviousSourceCandidate(
     const isNewerYear =
       pub.publicationYear !== null && pub.publicationYear > src.publicationYear;
 
-    if (sameOrg && (sharedClusters.length > 0 || sharedWords >= 2)) {
+    // Se a fonte cadastrada pertence a algum cluster clinico, EXIGE compartilhamento de cluster
+    // (impede que diretriz de Tuberculose da ATS/IDSA ou Prostata da ASCO cruzem com PAC ou Mama!)
+    const clusterCompatible =
+      srcHits.length > 0 ? sharedClusters.length > 0 : sharedWords >= 3;
+
+    if (sameOrg && clusterCompatible) {
       const score = 70 + sharedClusters.length * 20 + sharedWords * 5 + (isNewerYear ? 15 : 0);
       const reason = `Mesma organização (${src.institution}) e tema clínico compatível${isNewerYear ? ` (${src.publicationYear} → ${pub.publicationYear})` : ""}.`;
       if (!best || score > best.score) {
@@ -883,6 +893,7 @@ export function classifyMonitoringImpact(params: {
   readonly matchConfidence: MonitoringMatchConfidence;
   readonly nationalStage: MonitoringNationalStage | null;
   readonly isPreprint: boolean;
+  readonly isDatasetMetadataSignalOnly?: boolean;
   readonly hasPreviousSource: boolean;
   readonly matchedChapters: readonly MonitoringMatchedChapter[];
   readonly matchedClaims: readonly MonitoringMatchedClaim[];
@@ -893,6 +904,7 @@ export function classifyMonitoringImpact(params: {
     matchConfidence,
     nationalStage,
     isPreprint,
+    isDatasetMetadataSignalOnly = false,
     hasPreviousSource,
     matchedChapters,
     matchedClaims,
@@ -926,6 +938,23 @@ export function classifyMonitoringImpact(params: {
   }
 
   if (documentType === "regulatory_change") {
+    if (isDatasetMetadataSignalOnly) {
+      reasons.push(
+        `Sinal de atualização de metadados HTTP (Last-Modified/ETag/Content-Length) no dataset aberto ANVISA (${nationalStage ?? "regulatório"}).`,
+      );
+      reasons.push(
+        "Mudança de metadado de arquivo não comprova alteração clínica relevante sem diff estruturado ou verificação humana.",
+      );
+      return {
+        level:
+          (nationalStage === "anvisa_restriction" ||
+            nationalStage === "anvisa_pharmacovigilance") &&
+          matchedChapters.length > 0
+            ? "moderate"
+            : "low",
+        reasons,
+      };
+    }
     reasons.push(
       `Alteração regulatória/farmacovigilância (${nationalStage ?? "regulatório"}).`,
     );
@@ -1302,9 +1331,22 @@ export function analyzeDiscoveredPublication(
     const claimHits = detectTaxonomyClusters(claimTextNorm);
 
     // Verifica sobreposicao ESPECIFICA de intervencao/farmaco/escore entre a publicacao e esta claim
+    // (inclui pareamento bilingue por radical >= 8 chars, ex.: dapagliflozin <-> dapagliflozina)
+    const matchesInterventionInText = (textNorm: string, term: string): boolean => {
+      if (containsTermWithBoundaries(textNorm, term)) return true;
+      if (term.length >= 8) {
+        const stem = term.slice(0, Math.min(term.length - 1, 9));
+        const escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`(?:^|[^a-z0-9])${escaped}[a-z]{0,4}(?:$|[^a-z0-9])`, "i").test(
+          textNorm,
+        );
+      }
+      return false;
+    };
+
     const sharedInterventions: string[] = [];
     for (const term of pubAllInterventions) {
-      if (containsTermWithBoundaries(claimTextNorm, term)) {
+      if (matchesInterventionInText(claimTextNorm, term)) {
         sharedInterventions.push(term);
       }
     }
@@ -1314,8 +1356,8 @@ export function analyzeDiscoveredPublication(
         const clean = stripAccents(term).toLowerCase();
         if (
           !sharedInterventions.includes(clean) &&
-          containsTermWithBoundaries(claimTextNorm, clean) &&
-          containsTermWithBoundaries(pubNormFull, clean)
+          matchesInterventionInText(claimTextNorm, clean) &&
+          matchesInterventionInText(pubNormFull, clean)
         ) {
           sharedInterventions.push(clean);
         }
@@ -1609,12 +1651,17 @@ export function analyzeDiscoveredPublication(
     catalog,
   );
 
+  const isDatasetMetadataSignalOnly =
+    pub.provider === "anvisa_dados_abertos" &&
+    (pub.publicationTypes?.includes("dataset_metadata_signal") ?? true);
+
   const impact = classifyMonitoringImpact({
     documentType,
     evidenceTier,
     matchConfidence,
     nationalStage,
     isPreprint: Boolean(pub.isPreprintFlag),
+    isDatasetMetadataSignalOnly,
     hasPreviousSource: Boolean(prevSourceMatch),
     matchedChapters,
     matchedClaims: topClaims,

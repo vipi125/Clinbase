@@ -82,9 +82,13 @@ function coverageToneClass(
   switch (status) {
     case "verified_active":
       return "border-[var(--color-brand-accent)]/40 bg-[var(--color-brand-accent-soft)] text-[var(--color-brand-primary)]";
-    case "configured_untested":
+    case "needs_editorial_review":
       return "border-amber-600/40 bg-amber-50 text-amber-900 dark:border-amber-400/40 dark:bg-amber-950/30 dark:text-amber-200";
-    default:
+    case "configured_untested":
+      return "border-[var(--color-border-strong)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]";
+    case "partial_coverage":
+      return "border-amber-600/40 bg-amber-50/70 text-amber-900 dark:border-amber-400/30 dark:bg-amber-950/20 dark:text-amber-200";
+    case "provider_failure":
       return "border-red-600/40 bg-red-50 text-red-900 dark:border-red-400/40 dark:bg-red-950/30 dark:text-red-200";
   }
 }
@@ -95,10 +99,14 @@ function coverageLabel(
   switch (status) {
     case "verified_active":
       return "Ativa e testada";
+    case "needs_editorial_review":
+      return "Aguarda revisão editorial";
     case "configured_untested":
-      return "Configurada (aguarda 1ª varredura)";
-    default:
-      return "Lacunas de cobertura";
+      return "Configurada (não testada)";
+    case "partial_coverage":
+      return "Cobertura parcial";
+    case "provider_failure":
+      return "Falha de provedor";
   }
 }
 

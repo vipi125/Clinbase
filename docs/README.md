@@ -20,7 +20,7 @@ Este diretório concentra a documentação estratégica, arquitetural, clínica,
 - **Versão documental:** **v1.3** (infraestrutura Cloudflare Workers/OpenNext + Neon PostgreSQL + Hyperdrive + Drizzle + Better Auth + `FORCE RLS` + Inteligência Científica/SUS).
 - **Implementado e validado em desenvolvimento (`clinbase_dev`):**
   - Identidade visual editorial (Proposta A), tema claro/escuro e **29 especialidades ativas** na taxonomia.
-  - Camada de banco PostgreSQL (migrações `0000`–`0006`), `ActorContext`, `ENABLE/FORCE RLS` e imutabilidade de `content_versions`, `audit_logs` e `source_verification_logs`.
+  - Camada de banco PostgreSQL (migrações `0000`–`0009`), `ActorContext`, `ENABLE/FORCE RLS` e imutabilidade de `content_versions`, `audit_logs` e `source_verification_logs`.
   - Autenticação Better Auth, perfil expandido com localização por CEP e fluxo de verificação de e-mail em desenvolvimento.
   - Biblioteca Clínica conectada ao Neon (`/biblioteca`, `/biblioteca/[slug]`) e leitura de capítulos via `published_snapshot` imutável (`/biblioteca/[slug]/[diseaseSlug]`).
   - Núcleo Editorial (`/admin/*`) com fluxo formal `Rascunho → Em revisão → Aprovado → Publicado`.
@@ -46,6 +46,7 @@ Este diretório concentra a documentação estratégica, arquitetural, clínica,
 - [PRD.md](./product/PRD.md) — Documento de Requisitos do Produto (requisitos funcionais, não funcionais, escopo do MVP e exclusões explícitas).
 - [ROADMAP.md](./product/ROADMAP.md) — Estratégia de entrega incremental por fases e blocos verificáveis.
 - [USER_FLOWS.md](./product/USER_FLOWS.md) — Mapa de navegação, jornadas clínicas e fluxo editorial no painel administrativo.
+- [COMMERCIAL_STRATEGY.md](./product/COMMERCIAL_STRATEGY.md) — Proposta inicial de estratégia comercial e modelo de receita (hipóteses separadas da visão de produto, sem promessas não comprovadas).
 
 ### 2. Arquitetura e Engenharia (`/docs/architecture`)
 - [SYSTEM_ARCHITECTURE.md](./architecture/SYSTEM_ARCHITECTURE.md) — Arquitetura de sistema (v1.3), Hyperdrive + transações, segurança, ambientes isolados, custos, backups e dependências.

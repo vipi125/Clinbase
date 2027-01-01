@@ -162,6 +162,13 @@ export interface MonitoringRunSummaryItem {
   readonly finishedAt: string | null;
 }
 
+export type SpecialtyCoverageStatus =
+  | "verified_active"
+  | "configured_untested"
+  | "partial_coverage"
+  | "provider_failure"
+  | "needs_editorial_review";
+
 export interface SpecialtyCoverageMatrixRow {
   readonly specialtyId: string;
   readonly slug: string;
@@ -179,7 +186,7 @@ export interface SpecialtyCoverageMatrixRow {
   readonly eventsCount: number;
   readonly openAlertsCount: number;
   readonly lastSuccessfulRunAt: string | null;
-  readonly coverageStatus: "verified_active" | "configured_untested" | "partial_gaps";
+  readonly coverageStatus: SpecialtyCoverageStatus;
   readonly gaps: readonly string[];
 }
 
@@ -337,12 +344,12 @@ export async function listContinuousMonitoringDashboard(
         .select()
         .from(scientificMonitoringEvents)
         .orderBy(desc(scientificMonitoringEvents.detectedAt))
-        .limit(250);
+        .limit(500);
       const runRows = await tx
         .select()
         .from(scientificMonitoringRuns)
         .orderBy(desc(scientificMonitoringRuns.startedAt))
-        .limit(20);
+        .limit(100);
       const spRows = await tx
         .select({
           id: specialties.id,
@@ -645,8 +652,8 @@ export async function listContinuousMonitoringDashboard(
             (e) => !CLOSED_STATUSES.has(e.status),
           ).length;
 
-          // Verifica ultima execucao bem-sucedida que contemplou esta especialidade
-          const spRun = successfulRuns.find((r) => {
+          // Verifica ultima execucao (qualquer status) e ultima execucao bem-sucedida desta especialidade
+          const matchesRunScope = (r: (typeof runRows)[number]): boolean => {
             const scope = (r.scopeFilter ?? {}) as {
               specialtyId?: string | null;
               specialtyIds?: readonly string[];
@@ -656,7 +663,10 @@ export async function listContinuousMonitoringDashboard(
               return true;
             }
             return spEvents.some((e) => e.runId === r.id);
-          });
+          };
+
+          const latestSpRun = runRows.find(matchesRunScope) ?? null;
+          const spRun = successfulRuns.find(matchesRunScope) ?? null;
 
           const lastRunAt =
             spRun?.finishedAt?.toISOString() ??
@@ -671,13 +681,40 @@ export async function listContinuousMonitoringDashboard(
           if (!spProfile) gaps.push("Sem estratégia de busca dedicada");
           if (activeSrcCount === 0) gaps.push("Sem fontes ativas vinculadas aos capítulos");
           if (!lastRunAt) gaps.push("Ainda não executada em varredura dedicada");
+          if (latestSpRun?.status === "failed") {
+            gaps.push("Última varredura falhou em todos os provedores");
+          } else if (latestSpRun?.status === "partial_failure") {
+            gaps.push("Última varredura teve falha parcial de provedor");
+          }
 
-          const coverageStatus: SpecialtyCoverageMatrixRow["coverageStatus"] =
-            spClusters.length > 0 && spProfile && lastRunAt
-              ? "verified_active"
-              : spClusters.length > 0 && spProfile
+          const hasHighOrCriticalOpen = spEvents.some(
+            (e) =>
+              !CLOSED_STATUSES.has(e.status) &&
+              (e.impactLevel === "critical" || e.impactLevel === "high"),
+          );
+
+          let coverageStatus: SpecialtyCoverageStatus;
+          if (latestSpRun && latestSpRun.status === "failed" && !spRun) {
+            coverageStatus = "provider_failure";
+          } else if (!lastRunAt) {
+            coverageStatus =
+              spClusters.length > 0 && spProfile
                 ? "configured_untested"
-                : "partial_gaps";
+                : "partial_coverage";
+          } else if (
+            spClusters.length === 0 ||
+            !spProfile ||
+            spOrgs.nat === 0 ||
+            spOrgs.intl === 0 ||
+            activeSrcCount === 0 ||
+            latestSpRun?.status === "partial_failure"
+          ) {
+            coverageStatus = "partial_coverage";
+          } else if (hasHighOrCriticalOpen && spEvents.length > 0 && spChapters.every((d) => !d.publishedVersionId)) {
+            coverageStatus = "needs_editorial_review";
+          } else {
+            coverageStatus = "verified_active";
+          }
 
           return {
             specialtyId: sp.id,
@@ -742,10 +779,10 @@ export async function listContinuousMonitoringDashboard(
         claimsWithoutLinks: Number(unlinkedClaimsArr[0]?.total ?? 0),
         totalSpecialties: specialtyCoverageMatrix.length,
         configuredSpecialties: specialtyCoverageMatrix.filter(
-          (s) => s.coverageStatus !== "partial_gaps",
+          (s) => s.clustersCount > 0 && Boolean(s.searchQueryConfigured),
         ).length,
         testedSpecialties: specialtyCoverageMatrix.filter(
-          (s) => s.coverageStatus === "verified_active",
+          (s) => Boolean(s.lastSuccessfulRunAt),
         ).length,
         monitoredOrganizations: orgRows.length,
         activeSourcesCount: Number(srcStats?.activeSources ?? 0),
@@ -1228,391 +1265,430 @@ export async function executeScientificMonitoringRun(
     },
   );
 
-  // Fase 2: consultas externas controladas (fora da transacao SQL)
-  const selectedOrg = input.organizationId
-    ? phase1.catalog.organizations.find((o) => o.id === input.organizationId) ??
-      null
-    : null;
-  const selectedSp = input.specialtyId
-    ? phase1.catalog.specialties.find((s) => s.id === input.specialtyId) ?? null
-    : null;
-  const spDiseases = selectedSp
-    ? phase1.catalog.diseases.filter((d) => d.specialtyId === selectedSp.id)
-    : [];
-
-  const queries = buildSearchQueriesForScope({
-    customQuery: input.customQuery ?? null,
-    selectedOrganization: selectedOrg,
-    selectedSpecialty: selectedSp,
-    specialtyDiseases: spDiseases,
-  });
-
-  const fetchOptions: DiscoveryFetchOptions = {
-    fetchImpl: options.fetchImpl,
-    timeoutMs: options.timeoutMs ?? 9000,
-    maxRetries: 1,
-    minPublicationYear: input.customQuery ? undefined : 2025,
-  };
-
-  const allDiscovered: DiscoveredPublication[] = [];
+  // Fase 2 e Fase 3 protegidas por try/catch: uma falha inesperada JAMAIS deixa
+  // scientific_monitoring_runs presa em status = 'running'
   const diagnostics: MonitoringProviderDiagnostic[] = [];
 
-  if (input.triggerMode !== "retraction_audit") {
-    for (const provider of input.providers) {
-      const started = Date.now();
-      let fetchedForProvider = 0;
-      let providerStatus: MonitoringProviderDiagnostic["status"] = "ok";
-      let errorMsg: string | null = null;
+  try {
+    // Fase 2: consultas externas controladas (fora da transacao SQL)
+    const selectedOrg = input.organizationId
+      ? phase1.catalog.organizations.find((o) => o.id === input.organizationId) ??
+        null
+      : null;
+    const selectedSp = input.specialtyId
+      ? phase1.catalog.specialties.find((s) => s.id === input.specialtyId) ?? null
+      : null;
+    const spDiseases = selectedSp
+      ? phase1.catalog.diseases.filter((d) => d.specialtyId === selectedSp.id)
+      : [];
 
-      const queriesForProvider = SINGLE_SHOT_PROVIDERS.has(provider)
-        ? [queries[0] ?? ""]
-        : queries;
+    const queries = buildSearchQueriesForScope({
+      customQuery: input.customQuery ?? null,
+      selectedOrganization: selectedOrg,
+      selectedSpecialty: selectedSp,
+      specialtyDiseases: spDiseases,
+    });
 
-      for (const query of queriesForProvider) {
-        try {
-          const items = await runSingleProviderQuery(
-            provider,
-            query,
-            input.maxPerProvider,
-            selectedSp?.slug ?? null,
-            input.customQuery ?? null,
-            fetchOptions,
-          );
-          allDiscovered.push(...items);
-          fetchedForProvider += items.length;
-        } catch (err) {
-          if (err instanceof ExternalDiscoveryError) {
-            if (err.code === "RATE_LIMITED") providerStatus = "rate_limited";
-            else if (err.code === "TIMEOUT") providerStatus = "timeout";
-            else providerStatus = "error";
-            errorMsg = err.message;
-          } else {
-            providerStatus = "error";
-            errorMsg =
-              err instanceof Error ? err.message : "Erro na consulta externa.";
+    const fetchOptions: DiscoveryFetchOptions = {
+      fetchImpl: options.fetchImpl,
+      timeoutMs: options.timeoutMs ?? 9000,
+      maxRetries: 1,
+      minPublicationYear: input.customQuery ? undefined : 2025,
+    };
+
+    const allDiscovered: DiscoveredPublication[] = [];
+
+    if (input.triggerMode !== "retraction_audit") {
+      for (const provider of input.providers) {
+        const started = Date.now();
+        let fetchedForProvider = 0;
+        let providerStatus: MonitoringProviderDiagnostic["status"] = "ok";
+        let errorMsg: string | null = null;
+
+        const queriesForProvider = SINGLE_SHOT_PROVIDERS.has(provider)
+          ? [queries[0] ?? ""]
+          : queries;
+
+        for (const query of queriesForProvider) {
+          try {
+            const items = await runSingleProviderQuery(
+              provider,
+              query,
+              input.maxPerProvider,
+              selectedSp?.slug ?? null,
+              input.customQuery ?? null,
+              fetchOptions,
+            );
+            allDiscovered.push(...items);
+            fetchedForProvider += items.length;
+          } catch (err) {
+            if (err instanceof ExternalDiscoveryError) {
+              if (err.code === "RATE_LIMITED") providerStatus = "rate_limited";
+              else if (err.code === "TIMEOUT") providerStatus = "timeout";
+              else providerStatus = "error";
+              errorMsg = err.message;
+            } else {
+              providerStatus = "error";
+              errorMsg =
+                err instanceof Error ? err.message : "Erro na consulta externa.";
+            }
+            break;
           }
+        }
+
+        diagnostics.push({
+          provider,
+          status: providerStatus,
+          fetched: fetchedForProvider,
+          durationMs: Date.now() - started,
+          error: errorMsg,
+        });
+      }
+    }
+
+    // Auditoria de retratacao/errata em fontes cadastradas com DOI (limite controlado de 5 DOIs)
+    if (input.includeRetractionAudit) {
+      const started = Date.now();
+      const sourcesWithDoi = phase1.catalog.sources
+        .filter(
+          (s) =>
+            Boolean(s.doi) &&
+            s.isActive &&
+            s.verificationStatus !== "superseded" &&
+            (!input.organizationId || s.organizationId === input.organizationId),
+        )
+        .slice(0, 5);
+
+      let checked = 0;
+      let auditError: string | null = null;
+      let auditStatus: MonitoringProviderDiagnostic["status"] = "ok";
+
+      for (const src of sourcesWithDoi) {
+        try {
+          const result = await lookupCrossrefByDoi(src.doi!, fetchOptions);
+          checked += 1;
+          if (
+            result &&
+            (result.isRetractedFlag ||
+              result.isCorrectionFlag ||
+              result.isExpressionOfConcernFlag)
+          ) {
+            allDiscovered.push(result);
+          }
+        } catch (err) {
+          auditStatus =
+            err instanceof ExternalDiscoveryError && err.code === "TIMEOUT"
+              ? "timeout"
+              : err instanceof ExternalDiscoveryError &&
+                  err.code === "RATE_LIMITED"
+                ? "rate_limited"
+                : "error";
+          auditError =
+            err instanceof Error ? err.message : "Falha na auditoria Crossref DOI.";
           break;
         }
       }
 
       diagnostics.push({
-        provider,
-        status: providerStatus,
-        fetched: fetchedForProvider,
+        provider: "crossref_retraction_audit",
+        status: auditStatus,
+        fetched: checked,
         durationMs: Date.now() - started,
-        error: errorMsg,
+        error: auditError,
       });
     }
-  }
 
-  // Auditoria de retratacao/errata em fontes cadastradas com DOI (limite controlado de 5 DOIs)
-  if (input.includeRetractionAudit) {
-    const started = Date.now();
-    const sourcesWithDoi = phase1.catalog.sources
-      .filter(
-        (s) =>
-          Boolean(s.doi) &&
-          s.isActive &&
-          s.verificationStatus !== "superseded" &&
-          (!input.organizationId || s.organizationId === input.organizationId),
-      )
-      .slice(0, 5);
+    // Deduplicacao em memoria + analise de impacto de alta precisao
+    const { unique, duplicateCount: inBatchDuplicates } =
+      deduplicateDiscoveredPublications(allDiscovered);
 
-    let checked = 0;
-    let auditError: string | null = null;
-    let auditStatus: MonitoringProviderDiagnostic["status"] = "ok";
+    let deduplicatedCount = inBatchDuplicates;
+    const candidates = unique.map((pub) =>
+      analyzeDiscoveredPublication(pub, phase1.catalog, {
+        restrictToSpecialtyId: input.specialtyId ?? null,
+      }),
+    );
 
-    for (const src of sourcesWithDoi) {
-      try {
-        const result = await lookupCrossrefByDoi(src.doi!, fetchOptions);
-        checked += 1;
-        if (
-          result &&
-          (result.isRetractedFlag ||
-            result.isCorrectionFlag ||
-            result.isExpressionOfConcernFlag)
-        ) {
-          allDiscovered.push(result);
-        }
-      } catch (err) {
-        auditStatus =
-          err instanceof ExternalDiscoveryError && err.code === "TIMEOUT"
-            ? "timeout"
-            : err instanceof ExternalDiscoveryError &&
-                err.code === "RATE_LIMITED"
-              ? "rate_limited"
-              : "error";
-        auditError =
-          err instanceof Error ? err.message : "Falha na auditoria Crossref DOI.";
-        break;
-      }
-    }
+    // Fase 3: persistencia idempotente de alertas + fechamento da run + audit_logs
+    const hasAnySuccess = diagnostics.some((d) => d.status === "ok");
+    const hasAnyFailure = diagnostics.some((d) => d.status !== "ok");
+    const runStatus: ExecuteMonitoringRunResult["status"] =
+      hasAnyFailure && !hasAnySuccess
+        ? "failed"
+        : hasAnyFailure
+          ? "partial_failure"
+          : "completed";
 
-    diagnostics.push({
-      provider: "crossref_retraction_audit",
-      status: auditStatus,
-      fetched: checked,
-      durationMs: Date.now() - started,
-      error: auditError,
-    });
-  }
+    const persisted = await withActorTransaction(
+      actor,
+      async (tx) => {
+        let alertsCreatedCount = 0;
+        let alertsUpdatedCount = 0;
+        const alertIds: string[] = [];
 
-  // Deduplicacao em memoria + analise de impacto de alta precisao
-  const { unique, duplicateCount: inBatchDuplicates } =
-    deduplicateDiscoveredPublications(allDiscovered);
-
-  let deduplicatedCount = inBatchDuplicates;
-  const candidates = unique.map((pub) =>
-    analyzeDiscoveredPublication(pub, phase1.catalog, {
-      restrictToSpecialtyId: input.specialtyId ?? null,
-    }),
-  );
-
-  // Fase 3: persistencia idempotente de alertas + fechamento da run + audit_logs
-  const hasAnySuccess = diagnostics.some((d) => d.status === "ok");
-  const hasAnyFailure = diagnostics.some((d) => d.status !== "ok");
-  const runStatus: ExecuteMonitoringRunResult["status"] =
-    hasAnyFailure && !hasAnySuccess
-      ? "failed"
-      : hasAnyFailure
-        ? "partial_failure"
-        : "completed";
-
-  const persisted = await withActorTransaction(
-    actor,
-    async (tx) => {
-      let alertsCreatedCount = 0;
-      let alertsUpdatedCount = 0;
-      const alertIds: string[] = [];
-
-      const relevantCandidates = candidates.filter((c) => {
-        if (!c.shouldCreateAlert) {
-          deduplicatedCount += 1;
-          return false;
-        }
-        return true;
-      });
-
-      const dedupKeys = relevantCandidates.map((c) => c.dedupKey);
-      const existingRows =
-        dedupKeys.length > 0
-          ? await tx
-              .select({
-                id: scientificMonitoringEvents.id,
-                dedupKey: scientificMonitoringEvents.dedupKey,
-                status: scientificMonitoringEvents.status,
-                matchDetails: scientificMonitoringEvents.matchDetails,
-              })
-              .from(scientificMonitoringEvents)
-              .where(inArray(scientificMonitoringEvents.dedupKey, dedupKeys))
-          : [];
-
-      const existingByDedup = new Map(
-        existingRows
-          .filter((r): r is typeof r & { dedupKey: string } => Boolean(r.dedupKey))
-          .map((r) => [r.dedupKey, r]),
-      );
-
-      const now = new Date();
-
-      for (const candidate of relevantCandidates) {
-        const existing = existingByDedup.get(candidate.dedupKey);
-
-        if (existing) {
-          const exStatus = existing.status as MonitoringEventStatus;
-          if (exStatus === "resolved" || exStatus === "dismissed") {
+        const relevantCandidates = candidates.filter((c) => {
+          if (!c.shouldCreateAlert) {
             deduplicatedCount += 1;
+            return false;
+          }
+          return true;
+        });
+
+        const dedupKeys = relevantCandidates.map((c) => c.dedupKey);
+        const existingRows =
+          dedupKeys.length > 0
+            ? await tx
+                .select({
+                  id: scientificMonitoringEvents.id,
+                  dedupKey: scientificMonitoringEvents.dedupKey,
+                  status: scientificMonitoringEvents.status,
+                  matchDetails: scientificMonitoringEvents.matchDetails,
+                })
+                .from(scientificMonitoringEvents)
+                .where(inArray(scientificMonitoringEvents.dedupKey, dedupKeys))
+            : [];
+
+        const existingByDedup = new Map(
+          existingRows
+            .filter((r): r is typeof r & { dedupKey: string } => Boolean(r.dedupKey))
+            .map((r) => [r.dedupKey, r]),
+        );
+
+        const now = new Date();
+
+        for (const candidate of relevantCandidates) {
+          const existing = existingByDedup.get(candidate.dedupKey);
+
+          if (existing) {
+            const exStatus = existing.status as MonitoringEventStatus;
+            if (exStatus === "resolved" || exStatus === "dismissed") {
+              deduplicatedCount += 1;
+              continue;
+            }
+
+            const prevDetails = (existing.matchDetails ?? {}) as MonitoringMatchDetails;
+            const mergedDetails: MonitoringMatchDetails = {
+              ...candidate.matchDetails,
+              decisionHistory: prevDetails.decisionHistory ?? [],
+            };
+
+            await tx
+              .update(scientificMonitoringEvents)
+              .set({
+                runId: phase1.runId,
+                organizationId: candidate.organizationId,
+                specialtyId: candidate.specialtyId,
+                previousSourceId: candidate.previousSourceId,
+                documentType: candidate.documentType,
+                evidenceTier: candidate.evidenceTier,
+                matchConfidence: candidate.matchConfidence,
+                nationalStage: candidate.nationalStage,
+                pharmacologyImpact: candidate.pharmacologyImpact,
+                comparisonAvailability: candidate.comparisonAvailability,
+                impactedDiseaseIds: [...candidate.impactedDiseaseIds],
+                impactedClaimIds: [...candidate.impactedClaimIds],
+                matchDetails: mergedDetails,
+                updatedAt: now,
+              })
+              .where(eq(scientificMonitoringEvents.id, existing.id));
+
+            alertsUpdatedCount += 1;
+            alertIds.push(existing.id);
             continue;
           }
 
-          const prevDetails = (existing.matchDetails ?? {}) as MonitoringMatchDetails;
-          const mergedDetails: MonitoringMatchDetails = {
-            ...candidate.matchDetails,
-            decisionHistory: prevDetails.decisionHistory ?? [],
-          };
+          const initialStatus: MonitoringEventStatus =
+            candidate.impactLevel === "critical" ||
+            candidate.impactLevel === "high" ||
+            candidate.impactedDiseaseIds.length > 0
+              ? "alert_opened"
+              : "detected";
 
-          await tx
-            .update(scientificMonitoringEvents)
-            .set({
+          const [created] = await tx
+            .insert(scientificMonitoringEvents)
+            .values({
               runId: phase1.runId,
+              sourceId: candidate.previousSourceId,
+              previousSourceId: candidate.previousSourceId,
               organizationId: candidate.organizationId,
               specialtyId: candidate.specialtyId,
-              previousSourceId: candidate.previousSourceId,
+              discoveryProvider: candidate.publication.provider,
               documentType: candidate.documentType,
               evidenceTier: candidate.evidenceTier,
               matchConfidence: candidate.matchConfidence,
               nationalStage: candidate.nationalStage,
               pharmacologyImpact: candidate.pharmacologyImpact,
-              comparisonAvailability: candidate.comparisonAvailability,
+              eventType: candidate.eventType,
+              impactLevel: candidate.impactLevel,
+              status: initialStatus,
+              title: candidate.alertTitle,
+              discoveredTitle: candidate.publication.title,
+              summary: candidate.alertSummary,
+              externalReferenceUrl: candidate.publication.url,
+              externalIdentifier:
+                candidate.publication.doi ??
+                candidate.publication.pmid ??
+                candidate.publication.nctId ??
+                candidate.publication.officialDocumentId ??
+                null,
+              discoveredDoi: candidate.publication.doi,
+              discoveredPmid: candidate.publication.pmid,
+              discoveredVersion: candidate.publication.versionLabel ?? null,
+              discoveredPublishedDate: candidate.publication.publishedDate,
+              discoveredUpdatedDate: candidate.publication.updatedDate ?? null,
+              dedupKey: candidate.dedupKey,
               impactedDiseaseIds: [...candidate.impactedDiseaseIds],
               impactedClaimIds: [...candidate.impactedClaimIds],
-              matchDetails: mergedDetails,
+              comparisonAvailability: candidate.comparisonAvailability,
+              matchDetails: candidate.matchDetails,
+              detectedAt: now,
               updatedAt: now,
             })
-            .where(eq(scientificMonitoringEvents.id, existing.id));
+            .onConflictDoNothing({ target: scientificMonitoringEvents.dedupKey })
+            .returning({ id: scientificMonitoringEvents.id });
 
-          alertsUpdatedCount += 1;
-          alertIds.push(existing.id);
-          continue;
+          if (created) {
+            alertsCreatedCount += 1;
+            alertIds.push(created.id);
+          } else {
+            deduplicatedCount += 1;
+          }
         }
 
-        const initialStatus: MonitoringEventStatus =
-          candidate.impactLevel === "critical" ||
-          candidate.impactLevel === "high" ||
-          candidate.impactedDiseaseIds.length > 0
-            ? "alert_opened"
-            : "detected";
+        // Garante tambem alertas para fontes cadastradas ja marcadas como retratadas com vinculos ativos
+        const retractedWithLinks = phase1.catalog.sources.filter(
+          (s) =>
+            s.verificationStatus === "retracted" &&
+            (s.linkedDiseaseIds.length > 0 || s.linkedClaimIds.length > 0),
+        );
+        for (const rSrc of retractedWithLinks) {
+          const retKey = `retracted_source_guard:${rSrc.id}`;
+          const [ins] = await tx
+            .insert(scientificMonitoringEvents)
+            .values({
+              runId: phase1.runId,
+              sourceId: rSrc.id,
+              previousSourceId: rSrc.id,
+              organizationId: rSrc.organizationId,
+              discoveryProvider: "internal_retraction_guard",
+              documentType: "retraction",
+              evidenceTier: "official_protocol_regulatory",
+              matchConfidence: "direct_match",
+              pharmacologyImpact: false,
+              eventType: "retraction",
+              impactLevel: "critical",
+              status: "alert_opened",
+              title: `Fonte retratada com vínculos ativos: ${rSrc.title}`.slice(
+                0,
+                290,
+              ),
+              discoveredTitle: rSrc.title,
+              summary: `Fonte cadastrada marcada como retratada possui ${rSrc.linkedDiseaseIds.length} capítulo(s) e ${rSrc.linkedClaimIds.length} claim(s) vinculados. Revisão clínica imediata obrigatória; conteúdo publicado preservado até decisão humana.`,
+              externalReferenceUrl: rSrc.url,
+              externalIdentifier: rSrc.doi ?? rSrc.pmid ?? null,
+              discoveredDoi: rSrc.doi,
+              discoveredPmid: rSrc.pmid,
+              dedupKey: retKey,
+              impactedDiseaseIds: [...rSrc.linkedDiseaseIds],
+              impactedClaimIds: [...rSrc.linkedClaimIds],
+              comparisonAvailability: "metadata_only",
+              detectedAt: now,
+              updatedAt: now,
+            })
+            .onConflictDoNothing({ target: scientificMonitoringEvents.dedupKey })
+            .returning({ id: scientificMonitoringEvents.id });
 
-        const [created] = await tx
-          .insert(scientificMonitoringEvents)
-          .values({
-            runId: phase1.runId,
-            sourceId: candidate.previousSourceId,
-            previousSourceId: candidate.previousSourceId,
-            organizationId: candidate.organizationId,
-            specialtyId: candidate.specialtyId,
-            discoveryProvider: candidate.publication.provider,
-            documentType: candidate.documentType,
-            evidenceTier: candidate.evidenceTier,
-            matchConfidence: candidate.matchConfidence,
-            nationalStage: candidate.nationalStage,
-            pharmacologyImpact: candidate.pharmacologyImpact,
-            eventType: candidate.eventType,
-            impactLevel: candidate.impactLevel,
-            status: initialStatus,
-            title: candidate.alertTitle,
-            discoveredTitle: candidate.publication.title,
-            summary: candidate.alertSummary,
-            externalReferenceUrl: candidate.publication.url,
-            externalIdentifier:
-              candidate.publication.doi ??
-              candidate.publication.pmid ??
-              candidate.publication.nctId ??
-              candidate.publication.officialDocumentId ??
-              null,
-            discoveredDoi: candidate.publication.doi,
-            discoveredPmid: candidate.publication.pmid,
-            discoveredVersion: candidate.publication.versionLabel ?? null,
-            discoveredPublishedDate: candidate.publication.publishedDate,
-            discoveredUpdatedDate: candidate.publication.updatedDate ?? null,
-            dedupKey: candidate.dedupKey,
-            impactedDiseaseIds: [...candidate.impactedDiseaseIds],
-            impactedClaimIds: [...candidate.impactedClaimIds],
-            comparisonAvailability: candidate.comparisonAvailability,
-            matchDetails: candidate.matchDetails,
-            detectedAt: now,
-            updatedAt: now,
+          if (ins) {
+            alertsCreatedCount += 1;
+            alertIds.push(ins.id);
+          }
+        }
+
+        await tx
+          .update(scientificMonitoringRuns)
+          .set({
+            status: runStatus,
+            discoveredCount: allDiscovered.length,
+            deduplicatedCount,
+            alertsCreatedCount,
+            alertsUpdatedCount,
+            providerDiagnostics: diagnostics,
+            finishedAt: now,
           })
-          .onConflictDoNothing({ target: scientificMonitoringEvents.dedupKey })
-          .returning({ id: scientificMonitoringEvents.id });
+          .where(eq(scientificMonitoringRuns.id, phase1.runId));
 
-        if (created) {
-          alertsCreatedCount += 1;
-          alertIds.push(created.id);
-        } else {
-          deduplicatedCount += 1;
-        }
-      }
+        await tx.insert(auditLogs).values({
+          actorId: actor.kind === "authenticated" ? actor.actorId : null,
+          action: "monitoring.run_executed",
+          entityType: "scientific_monitoring_run",
+          entityId: phase1.runId,
+          metadata: {
+            triggerMode: input.triggerMode,
+            actorRole: actor.role,
+            providers: input.providers,
+            status: runStatus,
+            discoveredCount: allDiscovered.length,
+            deduplicatedCount,
+            alertsCreatedCount,
+            alertsUpdatedCount,
+          },
+        });
 
-      // Garante tambem alertas para fontes cadastradas ja marcadas como retratadas com vinculos ativos
-      const retractedWithLinks = phase1.catalog.sources.filter(
-        (s) =>
-          s.verificationStatus === "retracted" &&
-          (s.linkedDiseaseIds.length > 0 || s.linkedClaimIds.length > 0),
-      );
-      for (const rSrc of retractedWithLinks) {
-        const retKey = `retracted_source_guard:${rSrc.id}`;
-        const [ins] = await tx
-          .insert(scientificMonitoringEvents)
-          .values({
-            runId: phase1.runId,
-            sourceId: rSrc.id,
-            previousSourceId: rSrc.id,
-            organizationId: rSrc.organizationId,
-            discoveryProvider: "internal_retraction_guard",
-            documentType: "retraction",
-            evidenceTier: "official_protocol_regulatory",
-            matchConfidence: "direct_match",
-            pharmacologyImpact: false,
-            eventType: "retraction",
-            impactLevel: "critical",
-            status: "alert_opened",
-            title: `Fonte retratada com vínculos ativos: ${rSrc.title}`.slice(
-              0,
-              290,
-            ),
-            discoveredTitle: rSrc.title,
-            summary: `Fonte cadastrada marcada como retratada possui ${rSrc.linkedDiseaseIds.length} capítulo(s) e ${rSrc.linkedClaimIds.length} claim(s) vinculados. Revisão clínica imediata obrigatória; conteúdo publicado preservado até decisão humana.`,
-            externalReferenceUrl: rSrc.url,
-            externalIdentifier: rSrc.doi ?? rSrc.pmid ?? null,
-            discoveredDoi: rSrc.doi,
-            discoveredPmid: rSrc.pmid,
-            dedupKey: retKey,
-            impactedDiseaseIds: [...rSrc.linkedDiseaseIds],
-            impactedClaimIds: [...rSrc.linkedClaimIds],
-            comparisonAvailability: "metadata_only",
-            detectedAt: now,
-            updatedAt: now,
-          })
-          .onConflictDoNothing({ target: scientificMonitoringEvents.dedupKey })
-          .returning({ id: scientificMonitoringEvents.id });
+        return { alertsCreatedCount, alertsUpdatedCount, alertIds };
+      },
+      {
+        env: runtimeEnv,
+        localFallbackUrl: options.localFallbackUrl,
+        clientFactory: options.clientFactory,
+      },
+    );
 
-        if (ins) {
-          alertsCreatedCount += 1;
-          alertIds.push(ins.id);
-        }
-      }
-
-      await tx
-        .update(scientificMonitoringRuns)
-        .set({
-          status: runStatus,
-          discoveredCount: allDiscovered.length,
-          deduplicatedCount,
-          alertsCreatedCount,
-          alertsUpdatedCount,
-          providerDiagnostics: diagnostics,
-          finishedAt: now,
-        })
-        .where(eq(scientificMonitoringRuns.id, phase1.runId));
-
-      await tx.insert(auditLogs).values({
-        actorId: actor.kind === "authenticated" ? actor.actorId : null,
-        action: "monitoring.run_executed",
-        entityType: "scientific_monitoring_run",
-        entityId: phase1.runId,
-        metadata: {
-          triggerMode: input.triggerMode,
-          actorRole: actor.role,
-          providers: input.providers,
-          status: runStatus,
-          discoveredCount: allDiscovered.length,
-          deduplicatedCount,
-          alertsCreatedCount,
-          alertsUpdatedCount,
+    return {
+      runId: phase1.runId,
+      status: runStatus,
+      queriesExecuted: queries,
+      discoveredCount: allDiscovered.length,
+      deduplicatedCount,
+      alertsCreatedCount: persisted.alertsCreatedCount,
+      alertsUpdatedCount: persisted.alertsUpdatedCount,
+      alertIds: persisted.alertIds,
+      providerDiagnostics: diagnostics,
+    };
+  } catch (err) {
+    // Garantia de estado consistente: marca a run como 'failed' com finished_at
+    const failMessage =
+      err instanceof Error ? err.message : "Erro inesperado na execução do monitoramento.";
+    try {
+      await withActorTransaction(
+        actor,
+        async (tx) => {
+          const failDiag: MonitoringProviderDiagnostic = {
+            provider: "monitoring_orchestrator",
+            status: "error",
+            fetched: 0,
+            durationMs: 0,
+            error: failMessage.slice(0, 300),
+          };
+          await tx
+            .update(scientificMonitoringRuns)
+            .set({
+              status: "failed",
+              providerDiagnostics: [...diagnostics, failDiag],
+              finishedAt: new Date(),
+            })
+            .where(eq(scientificMonitoringRuns.id, phase1.runId));
         },
-      });
-
-      return { alertsCreatedCount, alertsUpdatedCount, alertIds };
-    },
-    {
-      env: runtimeEnv,
-      localFallbackUrl: options.localFallbackUrl,
-      clientFactory: options.clientFactory,
-    },
-  );
-
-  return {
-    runId: phase1.runId,
-    status: runStatus,
-    queriesExecuted: queries,
-    discoveredCount: allDiscovered.length,
-    deduplicatedCount,
-    alertsCreatedCount: persisted.alertsCreatedCount,
-    alertsUpdatedCount: persisted.alertsUpdatedCount,
-    alertIds: persisted.alertIds,
-    providerDiagnostics: diagnostics,
-  };
+        {
+          env: runtimeEnv,
+          localFallbackUrl: options.localFallbackUrl,
+          clientFactory: options.clientFactory,
+        },
+      );
+    } catch {
+      // Nao mascara o erro original caso a recuperacao tambem falhe por queda de banco
+    }
+    throw err;
+  }
 }
 
 /**

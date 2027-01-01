@@ -9,8 +9,11 @@ export {
   LibraryDatabaseUnavailableError,
   listLibrarySpecialties,
   loadLibraryOverviewForCurrentActor,
+  loadPublishedLibrarySearchForCurrentActor,
   loadSpecialtyLibraryForCurrentActor,
+  searchPublishedLibraryChapters,
   tryResolveCloudflareAppEnv,
+  type LibraryPublishedSearchHit,
 } from "./library-service";
 export {
   buildCleanCopyTextForSection,

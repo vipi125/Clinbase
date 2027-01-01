@@ -59,8 +59,11 @@ export function ChapterTableOfContents({
   }
 
   return (
-    <aside aria-label="Índice do capítulo" className="hidden xl:block">
-      <div className="sticky top-20 space-y-3 border-l border-[var(--color-border-subtle)] pl-4">
+    <aside
+      aria-label="Índice do capítulo"
+      className="hidden xl:sticky xl:top-20 xl:block xl:self-start"
+    >
+      <div className="space-y-3 border-l border-[var(--color-border-subtle)] pl-4">
         <p className="font-mono text-[11px] font-semibold tracking-[0.12em] text-[var(--color-text-muted)] uppercase">
           Neste capítulo
         </p>

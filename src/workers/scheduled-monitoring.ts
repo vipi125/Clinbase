@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, gte } from "drizzle-orm";
 import { createSystemMonitorActorContext } from "@/db/internal/verified-actor";
 import {
   withActorTransaction,
@@ -6,6 +6,7 @@ import {
   type RuntimeConnectionOptions,
 } from "@/db/runtime";
 import { specialties } from "@/db/schema/clinical";
+import { scientificMonitoringRuns } from "@/db/schema/scientific";
 import {
   executeScientificMonitoringRun,
   type ExecuteMonitoringRunResult,
@@ -25,16 +26,21 @@ export interface ScheduledMonitoringOutcome {
   readonly reason?: string;
   readonly batchSpecialtySlugs: readonly string[];
   readonly results: readonly ExecuteMonitoringRunResult[];
+  readonly errors?: readonly { readonly specialtySlug: string; readonly error: string }[];
 }
+
+const CONCURRENCY_WINDOW_MS = 15 * 60 * 1000;
 
 /**
  * Handler seguro para execucao agendada via Cloudflare Cron Triggers.
  *
  * Garantias:
  * - Utiliza EXCLUSIVAMENTE o ator de sistema dedicado `system_monitor` (nunca identidade humana).
+ * - Previne execucoes simultaneas verificando runs `scheduled` ativas (`status = 'running'`)
+ *   na janela de 15 minutos antes de iniciar novo lote.
  * - Rotaciona lotes controlados de especialidades por janela de dia do ano para respeitar
  *   limites de subrequests do Cloudflare Workers e evitar sobrecarga em APIs publicas.
- * - Inclui fontes oficiais brasileiras (CONITEC, MS RSS, ANVISA Dados Abertos) + Europe PMC.
+ * - Isola falhas parciais por especialidade sem interromper a gravacao das demais.
  * - Bloqueado por padrao quando `CLINBASE_ENABLE_SCHEDULED_MONITORING !== 'true'`
  *   ou em producao sem ativacao formal.
  */
@@ -60,20 +66,54 @@ export async function handleScheduledScientificMonitoring(
   const systemActor = createSystemMonitorActorContext();
   const batchSize = Math.min(Math.max(options.batchSize ?? 2, 1), 3);
 
-  const activeSpecialties = await withActorTransaction(
+  const preflight = await withActorTransaction(
     systemActor,
-    async (tx) =>
-      tx
+    async (tx) => {
+      const windowStart = new Date(Date.now() - CONCURRENCY_WINDOW_MS);
+      const runningRows = await tx
+        .select({ id: scientificMonitoringRuns.id })
+        .from(scientificMonitoringRuns)
+        .where(
+          and(
+            eq(scientificMonitoringRuns.triggerMode, "scheduled"),
+            eq(scientificMonitoringRuns.status, "running"),
+            gte(scientificMonitoringRuns.startedAt, windowStart),
+          ),
+        )
+        .limit(1);
+
+      if (runningRows.length > 0) {
+        return {
+          alreadyRunningId: runningRows[0]!.id,
+          activeSpecialties: [] as { id: string; slug: string }[],
+        };
+      }
+
+      const activeSpecialties = await tx
         .select({ id: specialties.id, slug: specialties.slug })
         .from(specialties)
         .where(eq(specialties.isActive, true))
-        .orderBy(asc(specialties.sortOrder), asc(specialties.name)),
+        .orderBy(asc(specialties.sortOrder), asc(specialties.name));
+
+      return { alreadyRunningId: null, activeSpecialties };
+    },
     {
       env,
       localFallbackUrl: options.localFallbackUrl,
       clientFactory: options.clientFactory,
     },
   );
+
+  if (preflight.alreadyRunningId) {
+    return {
+      skipped: true,
+      reason: `Execução agendada concorrente já em andamento (${preflight.alreadyRunningId}).`,
+      batchSpecialtySlugs: [],
+      results: [],
+    };
+  }
+
+  const activeSpecialties = preflight.activeSpecialties;
 
   if (activeSpecialties.length === 0) {
     return {
@@ -93,6 +133,7 @@ export async function handleScheduledScientificMonitoring(
   const batch = activeSpecialties.slice(start, start + batchSize);
 
   const results: ExecuteMonitoringRunResult[] = [];
+  const errors: { specialtySlug: string; error: string }[] = [];
 
   for (let idx = 0; idx < batch.length; idx++) {
     const sp = batch[idx]!;
@@ -107,29 +148,37 @@ export async function handleScheduledScientificMonitoring(
           ]
         : ["europepmc" as const, "br_societies_openalex" as const];
 
-    const run = await executeScientificMonitoringRun(
-      systemActor,
-      {
-        providers,
-        specialtyId: sp.id,
-        maxPerProvider: 3,
-        includeRetractionAudit: idx === 0,
-        triggerMode: "scheduled",
-      },
-      {
-        env,
-        localFallbackUrl: options.localFallbackUrl,
-        clientFactory: options.clientFactory,
-        fetchImpl: options.fetchImpl,
-        timeoutMs: options.timeoutMs ?? 8000,
-      },
-    );
-    results.push(run);
+    try {
+      const run = await executeScientificMonitoringRun(
+        systemActor,
+        {
+          providers,
+          specialtyId: sp.id,
+          maxPerProvider: 3,
+          includeRetractionAudit: idx === 0,
+          triggerMode: "scheduled",
+        },
+        {
+          env,
+          localFallbackUrl: options.localFallbackUrl,
+          clientFactory: options.clientFactory,
+          fetchImpl: options.fetchImpl,
+          timeoutMs: options.timeoutMs ?? 8000,
+        },
+      );
+      results.push(run);
+    } catch (err) {
+      errors.push({
+        specialtySlug: sp.slug,
+        error: err instanceof Error ? err.message : "Erro inesperado no lote agendado.",
+      });
+    }
   }
 
   return {
     skipped: false,
     batchSpecialtySlugs: batch.map((b) => b.slug),
     results,
+    ...(errors.length > 0 ? { errors } : {}),
   };
 }
