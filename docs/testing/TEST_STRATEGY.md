@@ -120,4 +120,5 @@ Antes de encerrar qualquer etapa ou bloco do roadmap:
 - **Integração real no Neon PostgreSQL (`clinbase_dev`):**
   - Verificação de `ENABLE` + `FORCE ROW LEVEL SECURITY` nas 9 tabelas da migração `0006`.
   - Bloqueio real de `UPDATE`/`DELETE` em `source_verification_logs` para `clinbase_app`.
-  - Isolamento por perfil (`anon`, `reader`, `editor`, `clinical_reviewer`) em `rename_entries`, `guideline_algorithms`, `clinical_claims` e `scientific_monitoring_events`.
+  - Isolamento por perfil (`anon`, `reader`, `editor`, `clinical_reviewer`) em `rename_entries`, `guideline_algorithms`, `clinical_claims`, `scientific_monitoring_events` e `scientific_monitoring_runs`.
+  - **Monitoramento Contínuo (Etapa 6):** testes automatizados (`tests/unit/stage6-continuous-monitoring.test.tsx`) cobrindo descoberta, deduplicação (DOI/PMID/URL/título), bloqueio de falso positivo entre especialidades, não promoção de preprint/estudo observacional a diretriz, classificação de retratação como `critical`, diferenciação Brasil × Internacional, resiliência a falhas externas (HTTP `429`, `5xx`, timeout, JSON malformado), proteção SSRF, RLS/RBAC (`anon`/`reader`/`editor`/`admin`) e UI (`MonitoringConsole`), complementados por verificação real no Neon `clinbase_dev` com reexecução idempotente e preservação de `published_snapshot`.

@@ -120,3 +120,10 @@ Executada em **5 blocos pequenos e verificáveis**:
 - Pipeline de monitoramento de atualizações de diretrizes, PCDTs, RENAME e bulas: IA identifica alterações e abre **proposta de revisão** na fila do `/admin`.
 - **Barreira absoluta:** IA nunca publica alterações automaticamente; toda mudança exige revisão humana qualificada.
 - Avaliação regulatória formal (ANVISA / RDC nº 657/2022) antes de qualquer recurso de suporte clínico individualizado.
+
+### Etapa 6 — Inteligência Científica e Monitoramento Contínuo (v1 funcional concluída em `dev`)
+- [x] Migração `0008_continuous_scientific_monitoring.sql` (`scientific_monitoring_runs` + evolução de `scientific_monitoring_events`, estados editoriais de triagem e `FORCE RLS`).
+- [x] Descoberta científica controlada (Europe PMC, PubMed, Crossref + auditoria DOI de retratações, OpenAlex, ClinicalTrials.gov) com deduplicação idempotente, filtro temporal e resiliência (`timeout`, `retry`, SSRF).
+- [x] Motor determinístico de correspondência explicável (organizações, especialidades, fontes anteriores, capítulos e claims), comparação de versões e diferenciação Brasil × Internacional.
+- [x] Painel `/admin/monitoramento` com indicadores reais, filtros, detalhamento completo, triagem auditável e execução manual sob demanda.
+- [ ] Agendamento recorrente futuro via Cloudflare Cron Triggers (`wrangler.jsonc` `triggers.crons` + ator de sistema dedicado) ao provisionar `staging`/`production`.

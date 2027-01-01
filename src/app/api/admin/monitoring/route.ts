@@ -4,12 +4,13 @@ import {
   EDITORIAL_ROLES,
   handleAdminApiError,
   requireEditorialApiActor,
-  REVIEWER_ROLES,
 } from "@/services/admin";
 import {
   createMonitoringEvent,
-  listMonitoringEvents,
-  transitionMonitoringEventStatus,
+  listContinuousMonitoringDashboard,
+  triageMonitoringEvent,
+  type MonitoringEventStatus,
+  type MonitoringImpactLevel,
 } from "@/services/evidence";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,30 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request): Promise<Response> {
   try {
     const actor = await requireEditorialApiActor(request, EDITORIAL_ROLES);
-    const result = await listMonitoringEvents(actor);
+    const { searchParams } = new URL(request.url);
+    const periodRaw = searchParams.get("periodDays");
+    const periodDays = periodRaw ? Number(periodRaw) : undefined;
+    const sortByParam = searchParams.get("sortBy");
+
+    const result = await listContinuousMonitoringDashboard(actor, {
+      specialtyId: searchParams.get("specialtyId") || undefined,
+      organizationId: searchParams.get("organizationId") || undefined,
+      documentType: searchParams.get("documentType") || undefined,
+      impactLevel:
+        (searchParams.get("impactLevel") as MonitoringImpactLevel | null) ||
+        undefined,
+      status:
+        (searchParams.get("status") as MonitoringEventStatus | null) ||
+        undefined,
+      diseaseId: searchParams.get("diseaseId") || undefined,
+      periodDays:
+        periodDays !== undefined && Number.isFinite(periodDays)
+          ? periodDays
+          : undefined,
+      search: searchParams.get("search") || undefined,
+      sortBy: sortByParam === "recent" ? "recent" : "priority",
+    });
+
     return NextResponse.json(result, {
       status: 200,
       headers: { "Cache-Control": "no-store" },
@@ -43,10 +67,12 @@ export async function POST(request: Request): Promise<Response> {
 
 export async function PATCH(request: Request): Promise<Response> {
   try {
-    const reviewer = await requireEditorialApiActor(request, REVIEWER_ROLES);
+    const actor = await requireEditorialApiActor(request, EDITORIAL_ROLES);
     const body = (await request.json().catch(() => null)) as {
       eventId?: string;
       status?: string;
+      impactLevel?: string;
+      assignToSelf?: boolean;
       resolutionNotes?: string | null;
     } | null;
 
@@ -54,14 +80,12 @@ export async function PATCH(request: Request): Promise<Response> {
       throw new AdminServiceError(400, "MISSING_EVENT_ID", "Informe o eventId.");
     }
 
-    const updated = await transitionMonitoringEventStatus(
-      reviewer,
-      body.eventId,
-      {
-        status: body.status,
-        resolutionNotes: body.resolutionNotes ?? null,
-      },
-    );
+    const updated = await triageMonitoringEvent(actor, body.eventId, {
+      status: body.status,
+      impactLevel: body.impactLevel,
+      assignToSelf: body.assignToSelf,
+      resolutionNotes: body.resolutionNotes ?? null,
+    });
 
     return NextResponse.json(updated, {
       status: 200,

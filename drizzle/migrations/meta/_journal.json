@@ -57,6 +57,13 @@
       "when": 1798758600000,
       "tag": "0007_source_registry_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798762200000,
+      "tag": "0008_continuous_scientific_monitoring",
+      "breakpoints": true
     }
   ]
 }

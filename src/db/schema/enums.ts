@@ -281,6 +281,9 @@ export const monitoringEventStatusEnum = pgEnum("monitoring_event_status", [
   "verified",
   "impact_assessed",
   "alert_opened",
+  "under_review",
+  "action_required",
+  "no_content_change",
   "resolved",
   "dismissed",
 ]);

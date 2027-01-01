@@ -220,7 +220,7 @@ describe("CLINBASE — Inteligência Científica, Citações, SSRF, Aplicabilida
       expect(SOURCE_VERIFICATION_STATUSES).toHaveLength(8);
       expect(ALGORITHM_ORIGIN_TYPES).toHaveLength(4);
       expect(MONITORING_IMPACT_LEVELS).toHaveLength(5);
-      expect(MONITORING_EVENT_STATUSES).toHaveLength(6);
+      expect(MONITORING_EVENT_STATUSES).toHaveLength(9);
     });
 
     it("rejeita campos extras (mass assignment) nos schemas de evidência, RENAME, algoritmo e monitoramento", () => {

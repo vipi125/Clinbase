@@ -5,6 +5,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -305,11 +306,184 @@ export const sourceVerificationLogs = pgTable(
   ],
 );
 
+export interface MonitoringProviderDiagnostic {
+  readonly provider: string;
+  readonly status: "ok" | "error" | "rate_limited" | "timeout" | "skipped";
+  readonly fetched: number;
+  readonly durationMs: number;
+  readonly error?: string | null;
+}
+
+export interface MonitoringDecisionRecord {
+  readonly at: string;
+  readonly actorId: string;
+  readonly actorRole: string;
+  readonly action: string;
+  readonly previousStatus: string;
+  readonly nextStatus: string;
+  readonly previousImpactLevel?: string | null;
+  readonly nextImpactLevel?: string | null;
+  readonly note: string | null;
+}
+
+export interface MonitoringMatchedChapter {
+  readonly diseaseId: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly specialtyId: string;
+  readonly specialtyName: string;
+  readonly editorialStatus: string;
+  readonly hasPublishedSnapshot: boolean;
+  readonly matchScore: number;
+  readonly reasons: readonly string[];
+}
+
+export interface MonitoringMatchedClaim {
+  readonly claimId: string;
+  readonly diseaseId: string;
+  readonly diseaseName: string;
+  readonly statementExcerpt: string;
+  readonly matchScore: number;
+  readonly reasons: readonly string[];
+  readonly brazilianAlignmentStatus: string | null;
+}
+
+export interface MonitoringVersionComparison {
+  readonly availability:
+    | "full_text_available"
+    | "partial_document"
+    | "metadata_only"
+    | "inaccessible";
+  readonly previousSourceId: string | null;
+  readonly previousSourceTitle: string | null;
+  readonly previousVersionLabel: string | null;
+  readonly previousPublicationYear: number | null;
+  readonly newVersionLabel: string | null;
+  readonly newPublicationYear: number | null;
+  readonly metadataDiffs: readonly {
+    readonly field: string;
+    readonly previous: string | null;
+    readonly current: string | null;
+  }[];
+  readonly limitationNote: string;
+  readonly automatedInterpretation: string;
+}
+
+export interface MonitoringBrazilianContext {
+  readonly scope: "international" | "national_br" | "global" | "unknown";
+  readonly internationalEvidenceNote: string | null;
+  readonly internationalGuidelineNote: string | null;
+  readonly brazilianGuidelineNotes: readonly string[];
+  readonly pcdtNotes: readonly string[];
+  readonly conitecNotes: readonly string[];
+  readonly anvisaNotes: readonly string[];
+  readonly susIncorporationNotes: readonly string[];
+  readonly susAvailabilityNotes: readonly string[];
+  readonly statusClassification:
+    | "international_updated_national_active"
+    | "national_divergence_identified"
+    | "national_evaluation_pending"
+    | "regulatory_pending"
+    | "national_document_updated"
+    | "unassessed";
+  readonly separationDisclaimer: string;
+}
+
+export interface MonitoringMatchDetails {
+  readonly extractedFromSource?: {
+    readonly title: string;
+    readonly authors: string | null;
+    readonly journalOrInstitution: string | null;
+    readonly doi: string | null;
+    readonly pmid: string | null;
+    readonly pmcid: string | null;
+    readonly nctId: string | null;
+    readonly url: string | null;
+    readonly publishedDate: string | null;
+    readonly updatedDate: string | null;
+    readonly versionLabel: string | null;
+    readonly provider: string;
+  };
+  readonly matchedOrganization?: {
+    readonly organizationId: string;
+    readonly name: string;
+    readonly acronym: string | null;
+    readonly scope: string;
+    readonly reason: string;
+  } | null;
+  readonly matchedSpecialties?: readonly {
+    readonly specialtyId: string;
+    readonly name: string;
+    readonly reason: string;
+  }[];
+  readonly matchedPreviousSource?: {
+    readonly sourceId: string;
+    readonly title: string;
+    readonly institution: string;
+    readonly publicationYear: number;
+    readonly versionLabel: string | null;
+    readonly verificationStatus: string;
+    readonly reason: string;
+  } | null;
+  readonly matchedChapters?: readonly MonitoringMatchedChapter[];
+  readonly matchedClaims?: readonly MonitoringMatchedClaim[];
+  readonly versionComparison?: MonitoringVersionComparison | null;
+  readonly brazilianContext?: MonitoringBrazilianContext | null;
+  readonly impactRationale?: {
+    readonly level: string;
+    readonly reasons: readonly string[];
+    readonly automatedAnalysisOnly: true;
+    readonly aiSuggestion: string | null;
+  };
+  readonly decisionHistory?: readonly MonitoringDecisionRecord[];
+}
+
+export const scientificMonitoringRuns = pgTable(
+  "scientific_monitoring_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    triggerMode: text("trigger_mode").notNull(),
+    triggeredBy: text("triggered_by").references(() => profiles.id, {
+      onDelete: "restrict",
+    }),
+    providers: text("providers")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    scopeFilter: jsonb("scope_filter")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    status: text("status").notNull().default("running"),
+    discoveredCount: integer("discovered_count").notNull().default(0),
+    deduplicatedCount: integer("deduplicated_count").notNull().default(0),
+    alertsCreatedCount: integer("alerts_created_count").notNull().default(0),
+    alertsUpdatedCount: integer("alerts_updated_count").notNull().default(0),
+    providerDiagnostics: jsonb("provider_diagnostics")
+      .$type<readonly MonitoringProviderDiagnostic[]>()
+      .notNull()
+      .default([]),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("scientific_monitoring_runs_started_idx").on(table.startedAt),
+  ],
+);
+
 export const scientificMonitoringEvents = pgTable(
   "scientific_monitoring_events",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    runId: uuid("run_id").references(() => scientificMonitoringRuns.id, {
+      onDelete: "set null",
+    }),
     sourceId: uuid("source_id").references(() => sources.id, {
+      onDelete: "set null",
+    }),
+    previousSourceId: uuid("previous_source_id").references(() => sources.id, {
       onDelete: "set null",
     }),
     organizationId: uuid("organization_id").references(
@@ -319,18 +493,40 @@ export const scientificMonitoringEvents = pgTable(
     specialtyId: uuid("specialty_id").references(() => specialties.id, {
       onDelete: "set null",
     }),
+    discoveryProvider: text("discovery_provider"),
+    documentType: text("document_type"),
     eventType: text("event_type").notNull(),
     impactLevel: monitoringImpactLevelEnum("impact_level").notNull(),
     status: monitoringEventStatusEnum("status").notNull().default("detected"),
     title: text("title").notNull(),
+    discoveredTitle: text("discovered_title"),
     summary: text("summary").notNull(),
     externalReferenceUrl: text("external_reference_url"),
     externalIdentifier: text("external_identifier"),
+    discoveredDoi: text("discovered_doi"),
+    discoveredPmid: text("discovered_pmid"),
+    discoveredVersion: text("discovered_version"),
+    discoveredPublishedDate: date("discovered_published_date"),
+    discoveredUpdatedDate: date("discovered_updated_date"),
     dedupKey: text("dedup_key").unique(),
     impactedDiseaseIds: uuid("impacted_disease_ids")
       .array()
       .notNull()
       .default(sql`'{}'::uuid[]`),
+    impactedClaimIds: uuid("impacted_claim_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    comparisonAvailability: text("comparison_availability")
+      .notNull()
+      .default("metadata_only"),
+    assignedTo: text("assigned_to").references(() => profiles.id, {
+      onDelete: "restrict",
+    }),
+    matchDetails: jsonb("match_details")
+      .$type<MonitoringMatchDetails>()
+      .notNull()
+      .default({}),
     detectedAt: timestamp("detected_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -340,6 +536,9 @@ export const scientificMonitoringEvents = pgTable(
     }),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     resolutionNotes: text("resolution_notes"),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
     index("scientific_monitoring_status_impact_idx").on(
@@ -347,5 +546,18 @@ export const scientificMonitoringEvents = pgTable(
       table.impactLevel,
       table.detectedAt,
     ),
+    index("scientific_monitoring_org_idx").on(
+      table.organizationId,
+      table.detectedAt,
+    ),
+    index("scientific_monitoring_specialty_idx").on(
+      table.specialtyId,
+      table.detectedAt,
+    ),
+    index("scientific_monitoring_doc_type_idx").on(
+      table.documentType,
+      table.impactLevel,
+    ),
+    index("scientific_monitoring_run_idx").on(table.runId),
   ],
 );

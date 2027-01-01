@@ -216,6 +216,9 @@ export const MONITORING_EVENT_STATUSES = [
   "verified",
   "impact_assessed",
   "alert_opened",
+  "under_review",
+  "action_required",
+  "no_content_change",
   "resolved",
   "dismissed",
 ] as const;
@@ -225,12 +228,80 @@ export type MonitoringEventStatus = (typeof MONITORING_EVENT_STATUSES)[number];
 export const MONITORING_EVENT_STATUS_LABELS: Readonly<
   Record<MonitoringEventStatus, string>
 > = {
-  detected: "Detectado",
+  detected: "Novo (detectado)",
   verified: "Verificado documentalmente",
   impact_assessed: "Impacto analisado",
   alert_opened: "Alerta editorial aberto",
+  under_review: "Em análise editorial",
+  action_required: "Ação / revisão clínica requerida",
+  no_content_change: "Sem alteração de conteúdo",
   resolved: "Resolvido",
-  dismissed: "Descartado",
+  dismissed: "Descartado (histórico preservado)",
+};
+
+export const MONITORING_DOCUMENT_TYPES = [
+  "new_guideline",
+  "guideline_update",
+  "new_version",
+  "erratum",
+  "retraction",
+  "expression_of_concern",
+  "clinical_trial",
+  "systematic_review",
+  "meta_analysis",
+  "brazilian_protocol_update",
+  "regulatory_change",
+  "superseded_document",
+  "other",
+] as const;
+
+export type MonitoringDocumentType = (typeof MONITORING_DOCUMENT_TYPES)[number];
+
+export const MONITORING_DOCUMENT_TYPE_LABELS: Readonly<
+  Record<MonitoringDocumentType, string>
+> = {
+  new_guideline: "Nova diretriz clínica",
+  guideline_update: "Atualização de diretriz",
+  new_version: "Nova versão de documento",
+  erratum: "Correção ou errata",
+  retraction: "Retratação",
+  expression_of_concern: "Expressão de preocupação",
+  clinical_trial: "Novo ensaio clínico",
+  systematic_review: "Revisão sistemática",
+  meta_analysis: "Metanálise",
+  brazilian_protocol_update: "Atualização de protocolo brasileiro",
+  regulatory_change: "Alteração regulatória",
+  superseded_document: "Documento descontinuado / substituído",
+  other: "Publicação científica / técnica",
+};
+
+export const COMPARISON_AVAILABILITY_TYPES = [
+  "full_text_available",
+  "partial_document",
+  "metadata_only",
+  "inaccessible",
+] as const;
+
+export type ComparisonAvailability =
+  (typeof COMPARISON_AVAILABILITY_TYPES)[number];
+
+export const COMPARISON_AVAILABILITY_LABELS: Readonly<
+  Record<ComparisonAvailability, string>
+> = {
+  full_text_available: "Documento integral disponível",
+  partial_document: "Documento parcial (resumo / acesso restrito)",
+  metadata_only: "Apenas metadados disponíveis",
+  inaccessible: "Documento inacessível",
+};
+
+export const MONITORING_IMPACT_PRIORITY_RANK: Readonly<
+  Record<MonitoringImpactLevel, number>
+> = {
+  critical: 5,
+  high: 4,
+  moderate: 3,
+  low: 2,
+  informative: 1,
 };
 
 export const LOCATION_PRECISIONS = ["exact", "partial", "unverified"] as const;

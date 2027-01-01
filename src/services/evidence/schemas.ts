@@ -312,7 +312,48 @@ export const createMonitoringEventSchema = z
 export const transitionMonitoringEventSchema = z
   .object({
     status: z.enum(MONITORING_EVENT_STATUSES),
+    impactLevel: z.enum(MONITORING_IMPACT_LEVELS).optional(),
+    assignToSelf: z.boolean().optional(),
     resolutionNotes: OPTIONAL_TEXT(1500),
+  })
+  .strict()
+  .refine(
+    (d) => {
+      if (d.status !== "dismissed" && d.status !== "no_content_change") {
+        return true;
+      }
+      return Boolean(d.resolutionNotes && d.resolutionNotes.length >= 10);
+    },
+    {
+      message:
+        "Informe uma justificativa objetiva (mínimo 10 caracteres) ao descartar ou encerrar sem alteração de conteúdo.",
+    },
+  );
+
+export const MONITORING_SCAN_PROVIDERS = [
+  "europepmc",
+  "pubmed",
+  "crossref",
+  "openalex",
+  "clinicaltrials",
+] as const;
+
+export const runMonitoringScanSchema = z
+  .object({
+    providers: z
+      .array(z.enum(MONITORING_SCAN_PROVIDERS))
+      .min(1, "Selecione ao menos um provedor de descoberta.")
+      .max(5)
+      .default(["europepmc", "crossref"]),
+    specialtyId: UUID.nullable().optional().default(null),
+    organizationId: UUID.nullable().optional().default(null),
+    customQuery: OPTIONAL_TEXT(180),
+    maxPerProvider: z.number().int().min(1).max(10).default(5),
+    includeRetractionAudit: z.boolean().optional().default(true),
+    triggerMode: z
+      .enum(["manual", "retraction_audit"])
+      .optional()
+      .default("manual"),
   })
   .strict();
 
