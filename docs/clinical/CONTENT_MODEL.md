@@ -19,12 +19,12 @@ O CLINBASE **não armazena páginas médicas como textos monolíticos**. Todo co
 
 ## 2. Taxonomia da Biblioteca Clínica (Módulo 01)
 
-### 2.1 Especialidades e Escopo Inicial `[Fundador]`
-A tabela `specialties` é 100% dinâmica (sem limite fixo no código) e suporta todas as **20 especialidades cadastradas** (incluindo **Oncologia** e **Anestesiologia**, todas com igual disponibilidade) e quaisquer futuras:
-1. Clínica Médica *(Frente inicial de validação)*
-2. Cardiologia *(Frente inicial de validação)*
-3. Emergência *(Frente inicial de validação)*
-4. Urologia *(Frente inicial de validação)*
+### 2.1 Especialidades e Cobertura Abrangente `[Fundador]`
+A tabela `specialties` é 100% dinâmica (sem limite fixo no código) e contempla todas as **29 especialidades médicas cadastradas** com igual disponibilidade estrutural (sem privilégio permanente a especialidades-piloto):
+1. Clínica Médica
+2. Cardiologia
+3. Emergência
+4. Urologia
 5. Terapia Intensiva
 6. Ginecologia e Obstetrícia
 7. Pediatria
@@ -41,8 +41,17 @@ A tabela `specialties` é 100% dinâmica (sem limite fixo no código) e suporta 
 18. Hematologia
 19. Oncologia
 20. Anestesiologia
+21. Neurocirurgia
+22. Psiquiatria
+23. Ortopedia
+24. Otorrinolaringologia
+25. Radiologia
+26. Patologia
+27. Medicina de Família e Comunidade
+28. Geriatria
+29. Medicina Preventiva
 
-> **Foco do MVP v0.1:** Começar com conteúdos-piloto de alta qualidade em **Cardiologia, Clínica Médica, Emergência e Urologia**, sem limitar a arquitetura a essas quatro especialidades e sem exigir preenchimento completo de todas as especialidades ou de todo o catálogo farmacológico antes do primeiro teste. Urologia entra integralmente na taxonomia com espaço para doenças, farmacologia, protocolos e prescrições.
+> **Diretriz de Expansão Abrangente (Etapa 3):** A biblioteca clínica cresce de forma equilibrada entre todas as 29 especialidades cadastradas, utilizando o capítulo publicado de *Insuficiência Cardíaca com Fração de Ejeção Reduzida (ICFEr)* como referência de qualidade estrutural e rastreabilidade por afirmação clínica (`clinical_claims`, `claim_source_links` e `brazilian_applicability_assessments`). Novos capítulos nascem estritamente em `draft` e nunca são publicados automaticamente sem revisão clínica humana.
 
 ### 2.2 Diferenciação Obrigatória de Estados de Maturidade do Conteúdo `[Fundador]`
 Nenhum conteúdo clínico pode ser tratado ou exibido como validado apenas por estar cadastrado no banco. O sistema distingue rigorosamente 4 estados:
@@ -138,7 +147,7 @@ Informações de disponibilidade no SUS (e dados econômicos do Módulo 06) **s�
 ## 6. Regra de Dados no Ambiente de Desenvolvimento e Leitura via `published_snapshot`
 
 Para validar todas as telas e fluxos do MVP sem violar a regra de **nunca inventar dados médicos**:
-- O seed técnico inicial cadastra as **20 especialidades reais** (apenas nomes e slugs), sem nenhum capítulo clínico fictício persistido.
+- O seed técnico inicial cadastra as **29 especialidades reais** (nomes e slugs estruturais), sem nenhum capítulo clínico fictício persistido.
 - A leitura pública em `/biblioteca/[slug]/[diseaseSlug]` utiliza **exclusivamente** o payload JSONB imutável `published_snapshot` da versão apontada por `published_version_id` em `public.content_versions` (validado estritamente por schema Zod v1 em `src/services/library/snapshot.ts`, cobrindo metadados, seções ordenadas por `sortOrder`, linhas terapêuticas ordenadas por categoria/ordem e referências resolvidas). **É proibido fazer fallback para tabelas operacionais (`disease_sections`, `therapeutic_lines`) quando o snapshot estiver ausente ou corrompido.**
 - Registros de teste estrutural efêmeros levarão a flag `is_demo_placeholder = true` e exibirão um banner inequívoco: **`[CONTEÚDO DEMONSTRATIVO DE DESENVOLVIMENTO — NÃO UTILIZAR PARA CONDUTA CLÍNICA]`**.
 - Registros com `is_demo_placeholder = true` são bloqueados automaticamente na camada de leitura e pelo RLS em ambiente de produção.

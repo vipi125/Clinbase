@@ -21,6 +21,29 @@ export default async function AdminLibraryOverviewPage() {
 
   const specialties = await listAdminLibraryOverview(access.actor);
 
+  const totals = specialties.reduce(
+    (acc, sp) => ({
+      withChapters: acc.withChapters + (sp.total > 0 ? 1 : 0),
+      drafts: acc.drafts + sp.drafts,
+      inReview: acc.inReview + sp.inReview,
+      published: acc.published + sp.published,
+      trackedClaims: acc.trackedClaims + sp.trackedClaims,
+      claimsWithoutSource: acc.claimsWithoutSource + sp.claimsWithoutSource,
+      incompleteLocations: acc.incompleteLocations + sp.incompleteLocations,
+      pendingBrazil: acc.pendingBrazil + sp.pendingBrazilianApplicability,
+    }),
+    {
+      withChapters: 0,
+      drafts: 0,
+      inReview: 0,
+      published: 0,
+      trackedClaims: 0,
+      claimsWithoutSource: 0,
+      incompleteLocations: 0,
+      pendingBrazil: 0,
+    },
+  );
+
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--color-border-subtle)] pb-5">
@@ -29,8 +52,8 @@ export default async function AdminLibraryOverviewPage() {
             Biblioteca Editorial por Especialidade
           </h1>
           <p className="text-sm text-[var(--color-text-secondary)]">
-            Todas as {specialties.length} especialidades cadastradas com status
-            editorial real de seus capítulos.
+            Cobertura editorial e rastreabilidade científica nas{" "}
+            {specialties.length} especialidades cadastradas.
           </p>
         </div>
 
@@ -43,6 +66,58 @@ export default async function AdminLibraryOverviewPage() {
         </Link>
       </header>
 
+      {/* Indicadores objetivos de cobertura e pendencias cientificas */}
+      <dl className="grid grid-cols-2 gap-4 border-b border-[var(--color-border-subtle)] pb-5 text-xs sm:grid-cols-4">
+        <div>
+          <dt className="text-[11px] text-[var(--color-text-muted)]">
+            Especialidades com temas
+          </dt>
+          <dd className="tabular-clinical mt-0.5 font-mono text-lg font-semibold text-[var(--color-brand-primary)]">
+            {totals.withChapters} / {specialties.length}
+          </dd>
+          <p className="text-[11px] text-[var(--color-text-secondary)]">
+            {totals.published} publicado(s) · {totals.drafts} rascunho(s) ·{" "}
+            {totals.inReview} em revisão
+          </p>
+        </div>
+
+        <div>
+          <dt className="text-[11px] text-[var(--color-text-muted)]">
+            Afirmações rastreadas
+          </dt>
+          <dd className="tabular-clinical mt-0.5 font-mono text-lg font-semibold text-[var(--color-brand-primary)]">
+            {totals.trackedClaims}
+          </dd>
+          <p className="text-[11px] text-[var(--color-text-secondary)]">
+            {totals.claimsWithoutSource} sem fonte vinculada
+          </p>
+        </div>
+
+        <div>
+          <dt className="text-[11px] text-[var(--color-text-muted)]">
+            Localizações incompletas
+          </dt>
+          <dd className="tabular-clinical mt-0.5 font-mono text-lg font-semibold text-[var(--color-brand-primary)]">
+            {totals.incompleteLocations}
+          </dd>
+          <p className="text-[11px] text-[var(--color-text-secondary)]">
+            Parciais ou pendentes de página exata
+          </p>
+        </div>
+
+        <div>
+          <dt className="text-[11px] text-[var(--color-text-muted)]">
+            Aplicabilidade BR pendente
+          </dt>
+          <dd className="tabular-clinical mt-0.5 font-mono text-lg font-semibold text-[var(--color-brand-primary)]">
+            {totals.pendingBrazil}
+          </dd>
+          <p className="text-[11px] text-[var(--color-text-secondary)]">
+            Sem avaliação ou em verificação regulatória
+          </p>
+        </div>
+      </dl>
+
       <div className="overflow-x-auto border-y border-[var(--color-border-subtle)]">
         <table className="w-full border-collapse text-left text-xs">
           <thead>
@@ -54,13 +129,19 @@ export default async function AdminLibraryOverviewPage() {
                 Rascunhos
               </th>
               <th scope="col" className="px-3 py-2.5 text-right font-semibold">
-                Em revisão
+                Revisão
               </th>
               <th scope="col" className="px-3 py-2.5 text-right font-semibold">
                 Publicados
               </th>
               <th scope="col" className="px-3 py-2.5 text-right font-semibold">
-                Arquivados
+                Catálogo (BR/Intl)
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-right font-semibold">
+                Afirmações
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-right font-semibold">
+                Pendências (Loc/BR)
               </th>
               <th scope="col" className="px-3 py-2.5 text-right font-semibold">
                 Ações
@@ -86,7 +167,18 @@ export default async function AdminLibraryOverviewPage() {
                   {sp.published}
                 </td>
                 <td className="tabular-clinical px-3 py-3 text-right font-mono text-[var(--color-text-muted)]">
-                  {sp.archived}
+                  {sp.catalogNationalOrgs}/{sp.catalogInternationalOrgs}
+                </td>
+                <td className="tabular-clinical px-3 py-3 text-right font-mono text-[var(--color-text-secondary)]">
+                  {sp.trackedClaims}
+                  {sp.claimsWithoutSource > 0 && (
+                    <span className="ml-1 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                      ({sp.claimsWithoutSource} s/ fonte)
+                    </span>
+                  )}
+                </td>
+                <td className="tabular-clinical px-3 py-3 text-right font-mono text-[var(--color-text-muted)]">
+                  {sp.incompleteLocations} / {sp.pendingBrazilianApplicability}
                 </td>
                 <td className="px-3 py-3 text-right">
                   <div className="inline-flex items-center gap-3">
@@ -94,7 +186,7 @@ export default async function AdminLibraryOverviewPage() {
                       href={`/admin/biblioteca/doencas?specialtyId=${sp.id}`}
                       className="font-medium text-[var(--color-brand-accent-foreground)] underline-offset-4 hover:underline"
                     >
-                      Ver capítulos ({sp.total})
+                      Capítulos ({sp.total})
                     </Link>
                     <Link
                       href={`/admin/biblioteca/doencas/nova?specialtyId=${sp.id}`}

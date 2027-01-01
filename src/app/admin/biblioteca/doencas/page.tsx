@@ -170,10 +170,10 @@ export default async function AdminDiseasesListPage({
                   Status
                 </th>
                 <th scope="col" className="px-3 py-2.5 font-semibold">
-                  Versão
+                  Fontes e Rastreabilidade
                 </th>
                 <th scope="col" className="px-3 py-2.5 font-semibold">
-                  Atualizado
+                  Versão / Revisão
                 </th>
                 <th scope="col" className="px-3 py-2.5 text-right font-semibold">
                   Ações
@@ -209,11 +209,47 @@ export default async function AdminDiseasesListPage({
                       reviewDecision={item.reviewDecision}
                     />
                   </td>
-                  <td className="tabular-clinical px-3 py-3 font-mono text-[var(--color-text-secondary)]">
-                    {item.currentVersion > 0 ? `v${item.currentVersion}` : "—"}
+                  <td className="px-3 py-3 text-[11px] text-[var(--color-text-secondary)]">
+                    <p className="tabular-clinical font-mono">
+                      {item.linkedSourcesCount} fonte(s) ·{" "}
+                      {item.trackedClaimsCount} afirmação(ões)
+                    </p>
+                    {(item.claimsWithoutSourceCount > 0 ||
+                      item.incompleteLocationsCount > 0 ||
+                      item.pendingBrazilianApplicabilityCount > 0 ||
+                      item.outdatedSourcesCount > 0) && (
+                      <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)]">
+                        {[
+                          item.claimsWithoutSourceCount > 0
+                            ? `${item.claimsWithoutSourceCount} s/ fonte`
+                            : null,
+                          item.incompleteLocationsCount > 0
+                            ? `${item.incompleteLocationsCount} loc. incompleta`
+                            : null,
+                          item.pendingBrazilianApplicabilityCount > 0
+                            ? `${item.pendingBrazilianApplicabilityCount} BR pendente`
+                            : null,
+                          item.outdatedSourcesCount > 0
+                            ? `${item.outdatedSourcesCount} fonte(s) >5a/alerta`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    )}
                   </td>
-                  <td className="tabular-clinical px-3 py-3 text-[var(--color-text-muted)]">
-                    {formatShortDate(item.updatedAt)}
+                  <td className="tabular-clinical px-3 py-3 text-[11px] text-[var(--color-text-secondary)]">
+                    <p className="font-mono">
+                      {item.currentVersion > 0
+                        ? `v${item.currentVersion}`
+                        : "Rascunho v0"}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)]">
+                      {item.lastReviewedAt
+                        ? `Rev. ${formatShortDate(item.lastReviewedAt)}`
+                        : "Aguarda revisão"}
+                      {item.needsReview ? " · Revisar" : ""}
+                    </p>
                   </td>
                   <td className="px-3 py-3 text-right">
                     <div className="inline-flex items-center gap-3">

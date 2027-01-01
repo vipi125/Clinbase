@@ -53,12 +53,12 @@ Executada em **5 blocos pequenos e verificáveis**:
 - Integração da farmacologia, regras de receituário e prescrições ao motor de `published_snapshot` e versionamento.
 - **Entregável verificável:** Fluxo editorial completo de medicamentos, regras de dispensação e prescrições com rastreabilidade, snapshot coerente sem alteração retroativa e detecção de dependências cruzadas.
 
-### Etapa 1.5 — Experiência Clínica: Biblioteca, Navegação Hierárquica e Conteúdos-Piloto
+### Etapa 1.5 — Experiência Clínica: Biblioteca, Navegação Hierárquica e Expansão Abrangente (29 Especialidades)
 - Sumário lateral hierárquico dinâmico carregado do banco (diferenciando especialidades com conteúdo publicado de especialidades em preparação).
-- Página completa de Doença lendo do `published_snapshot` (blocos copiáveis, índice interno, linhas terapêuticas, selo editorial, histórico de alterações e referências).
+- Página completa de Doença lendo exclusivamente do `published_snapshot` (blocos copiáveis, índice interno, linhas terapêuticas, afirmações clínicas rastreáveis inline com fundamentação científica e aplicabilidade brasileira, selo editorial, histórico de alterações e referências).
 - Regra de acesso híbrido em ação: consulta aberta para itens `public_selected` e convite limpo de cadastro gratuito para itens `authenticated_only`.
-- Validação com **conteúdos-piloto reais** (fornecidos/revisados com fontes verificáveis) nas 4 especialidades-piloto: **Cardiologia, Clínica Médica, Emergência e Urologia** (sem limitar o sistema a elas).
-- **Entregável verificável:** Leitura fluida em desktop/tablet/celular (claro e escuro), cópia limpa de blocos e controle de visibilidade verificado.
+- **Expansão Editorial Abrangente (Etapa 3 — Primeira Onda):** catálogo unificado de **29 especialidades** sem privilégio permanente a especialidades-piloto, usando o capítulo publicado de *Insuficiência Cardíaca com Fração de Ejeção Reduzida (ICFEr)* em Cardiologia (`v1`) como referência de estrutura e rastreabilidade e preparando capítulos estruturados em rascunho editorial (`draft`, sem publicação automática) para todas as demais 28 especialidades, acompanhados de painel de pendências científicas em `/admin/biblioteca` e `/admin/biblioteca/doencas`.
+- **Entregável verificável:** Leitura fluida em desktop/tablet/celular (claro e escuro), cópia limpa de blocos, controle de visibilidade verificado, rastreabilidade inline e cobertura equilibrada das 29 especialidades com revisão humana obrigatória antes da publicação.
 
 ### Etapa 1.6 — Experiência Clínica: Catálogo Farmacológico, Regras de Receituário e Prescrições Copiáveis
 - Catálogo pesquisável/filtrável de medicamentos + Ficha Farmacológica completa (incluindo a seção **Requisitos de prescrição e dispensação** com tipo de receituário, vias, retenção, validade, limite de quantidade, notificação específica, tratamento prolongado e versão vigente do modelo oficial) + Drawer rápido a partir de doenças e prescrições.

@@ -18,6 +18,13 @@ import {
   contentVersions,
   sources,
 } from "@/db/schema/governance";
+import {
+  brazilianApplicabilityAssessments,
+  claimSourceLinks,
+  clinicalClaims,
+  sourceOrganizations,
+  sourceOrganizationSpecialties,
+} from "@/db/schema/scientific";
 import { profiles } from "@/db/schema/profiles";
 import {
   getDiseaseEvidenceBundle,
@@ -72,6 +79,12 @@ export interface AdminLibrarySpecialtyOverview {
   readonly published: number;
   readonly archived: number;
   readonly total: number;
+  readonly catalogNationalOrgs: number;
+  readonly catalogInternationalOrgs: number;
+  readonly trackedClaims: number;
+  readonly claimsWithoutSource: number;
+  readonly incompleteLocations: number;
+  readonly pendingBrazilianApplicability: number;
 }
 
 export interface AdminDiseaseListItem {
@@ -92,6 +105,14 @@ export interface AdminDiseaseListItem {
   readonly publishedVersionId: string | null;
   readonly updatedAt: string;
   readonly lastReviewedAt: string | null;
+  readonly lastReviewedBy: string | null;
+  readonly linkedSourcesCount: number;
+  readonly trackedClaimsCount: number;
+  readonly claimsWithoutSourceCount: number;
+  readonly incompleteLocationsCount: number;
+  readonly pendingBrazilianApplicabilityCount: number;
+  readonly outdatedSourcesCount: number;
+  readonly needsReview: boolean;
 }
 
 export interface AdminDiseaseDetailData {
@@ -297,8 +318,117 @@ export async function listAdminLibraryOverview(
 
       const bySpecialty = new Map(countRows.map((r) => [r.specialtyId, r]));
 
+      // Cobertura de fontes no catalogo por especialidade (BR vs Internacional)
+      const orgCatalogRows = await tx
+        .select({
+          specialtyId: sourceOrganizationSpecialties.specialtyId,
+          national: sql<number>`count(*) FILTER (WHERE ${sourceOrganizations.isActive} = true AND ${sourceOrganizations.scope} = 'national_br')::int`,
+          international: sql<number>`count(*) FILTER (WHERE ${sourceOrganizations.isActive} = true AND ${sourceOrganizations.scope} != 'national_br')::int`,
+        })
+        .from(sourceOrganizationSpecialties)
+        .innerJoin(
+          sourceOrganizations,
+          eq(
+            sourceOrganizationSpecialties.organizationId,
+            sourceOrganizations.id,
+          ),
+        )
+        .groupBy(sourceOrganizationSpecialties.specialtyId);
+      const catalogBySpecialty = new Map(
+        orgCatalogRows.map((r) => [r.specialtyId, r]),
+      );
+
+      // Rastreabilidade de afirmacoes clinicas agregada por especialidade
+      const claimMetaRows = await tx
+        .select({
+          claimId: clinicalClaims.id,
+          specialtyId: diseases.specialtyId,
+        })
+        .from(clinicalClaims)
+        .innerJoin(diseases, eq(clinicalClaims.diseaseId, diseases.id));
+
+      const claimIds = claimMetaRows.map((c) => c.claimId);
+      const claimLinksRows =
+        claimIds.length > 0
+          ? await tx
+              .select({
+                claimId: claimSourceLinks.claimId,
+                precision: claimSourceLinks.precision,
+              })
+              .from(claimSourceLinks)
+              .where(inArray(claimSourceLinks.claimId, claimIds))
+          : [];
+      const claimAppRows =
+        claimIds.length > 0
+          ? await tx
+              .select({
+                claimId: brazilianApplicabilityAssessments.claimId,
+                alignmentStatus:
+                  brazilianApplicabilityAssessments.alignmentStatus,
+              })
+              .from(brazilianApplicabilityAssessments)
+              .where(
+                inArray(brazilianApplicabilityAssessments.claimId, claimIds),
+              )
+          : [];
+
+      const linksByClaim = new Map<
+        string,
+        { count: number; hasIncomplete: boolean }
+      >();
+      for (const lk of claimLinksRows) {
+        const cur = linksByClaim.get(lk.claimId) ?? {
+          count: 0,
+          hasIncomplete: false,
+        };
+        cur.count += 1;
+        if (lk.precision !== "exact") cur.hasIncomplete = true;
+        linksByClaim.set(lk.claimId, cur);
+      }
+
+      const appByClaim = new Map<string, string>();
+      for (const app of claimAppRows) {
+        if (app.claimId && !appByClaim.has(app.claimId)) {
+          appByClaim.set(app.claimId, app.alignmentStatus);
+        }
+      }
+
+      const traceBySpecialty = new Map<
+        string,
+        {
+          tracked: number;
+          withoutSource: number;
+          incompleteLoc: number;
+          pendingBr: number;
+        }
+      >();
+      for (const c of claimMetaRows) {
+        const bucket = traceBySpecialty.get(c.specialtyId) ?? {
+          tracked: 0,
+          withoutSource: 0,
+          incompleteLoc: 0,
+          pendingBr: 0,
+        };
+        bucket.tracked += 1;
+        const lk = linksByClaim.get(c.claimId);
+        if (!lk || lk.count === 0) bucket.withoutSource += 1;
+        else if (lk.hasIncomplete) bucket.incompleteLoc += 1;
+
+        const brStatus = appByClaim.get(c.claimId);
+        if (
+          !brStatus ||
+          brStatus === "regulatory_pending_verification" ||
+          brStatus === "under_national_evaluation"
+        ) {
+          bucket.pendingBr += 1;
+        }
+        traceBySpecialty.set(c.specialtyId, bucket);
+      }
+
       return specialtyRows.map((sp) => {
         const stats = bySpecialty.get(sp.id);
+        const cat = catalogBySpecialty.get(sp.id);
+        const trace = traceBySpecialty.get(sp.id);
         return {
           id: sp.id,
           slug: sp.slug,
@@ -309,6 +439,12 @@ export async function listAdminLibraryOverview(
           published: Number(stats?.published ?? 0),
           archived: Number(stats?.archived ?? 0),
           total: Number(stats?.total ?? 0),
+          catalogNationalOrgs: Number(cat?.national ?? 0),
+          catalogInternationalOrgs: Number(cat?.international ?? 0),
+          trackedClaims: trace?.tracked ?? 0,
+          claimsWithoutSource: trace?.withoutSource ?? 0,
+          incompleteLocations: trace?.incompleteLoc ?? 0,
+          pendingBrazilianApplicability: trace?.pendingBr ?? 0,
         };
       });
     },
@@ -374,6 +510,7 @@ export async function listAdminDiseases(
           publishedVersionId: diseases.publishedVersionId,
           updatedAt: diseases.updatedAt,
           lastReviewedAt: diseases.lastReviewedAt,
+          lastReviewedBy: diseases.lastReviewedBy,
         })
         .from(diseases)
         .innerJoin(specialties, eq(diseases.specialtyId, specialties.id))
@@ -381,27 +518,189 @@ export async function listAdminDiseases(
         .orderBy(desc(diseases.updatedAt), asc(diseases.name))
         .limit(200);
 
-      return rows.map((row) => ({
-        id: row.id,
-        specialtyId: row.specialtyId,
-        specialtyName: row.specialtyName,
-        specialtySlug: row.specialtySlug,
-        parentId: row.parentId,
-        slug: row.slug,
-        name: row.name,
-        summary: row.summary,
-        icd10Codes: Array.isArray(row.icd10Codes) ? row.icd10Codes : [],
-        visibility: row.visibility,
-        editorialStatus: row.editorialStatus,
-        reviewDecision: row.reviewDecision,
-        currentVersion: row.currentVersion,
-        hasUnpublishedChanges: row.hasUnpublishedChanges,
-        publishedVersionId: row.publishedVersionId,
-        updatedAt: row.updatedAt.toISOString(),
-        lastReviewedAt: row.lastReviewedAt
-          ? row.lastReviewedAt.toISOString()
-          : null,
-      }));
+      const diseaseIds = rows.map((r) => r.id);
+      const currentYear = new Date().getUTCFullYear();
+      const oneYearAgoMs = Date.now() - 365 * 24 * 60 * 60 * 1000;
+
+      const linkedSourceRows =
+        diseaseIds.length > 0
+          ? await tx
+              .select({
+                diseaseId: contentSources.entityId,
+                publicationYear: sources.publicationYear,
+                verificationStatus: sources.verificationStatus,
+                supersededBySourceId: sources.supersededBySourceId,
+              })
+              .from(contentSources)
+              .innerJoin(sources, eq(contentSources.sourceId, sources.id))
+              .where(
+                and(
+                  eq(contentSources.entityType, "disease"),
+                  inArray(contentSources.entityId, diseaseIds),
+                ),
+              )
+          : [];
+      const claimRows =
+        diseaseIds.length > 0
+          ? await tx
+              .select({
+                id: clinicalClaims.id,
+                diseaseId: clinicalClaims.diseaseId,
+              })
+              .from(clinicalClaims)
+              .where(inArray(clinicalClaims.diseaseId, diseaseIds))
+          : [];
+
+      const claimIds = claimRows.map((c) => c.id);
+      const claimLinkRows =
+        claimIds.length > 0
+          ? await tx
+              .select({
+                claimId: claimSourceLinks.claimId,
+                precision: claimSourceLinks.precision,
+              })
+              .from(claimSourceLinks)
+              .where(inArray(claimSourceLinks.claimId, claimIds))
+          : [];
+      const claimAppRows =
+        claimIds.length > 0
+          ? await tx
+              .select({
+                claimId: brazilianApplicabilityAssessments.claimId,
+                alignmentStatus:
+                  brazilianApplicabilityAssessments.alignmentStatus,
+              })
+              .from(brazilianApplicabilityAssessments)
+              .where(
+                inArray(brazilianApplicabilityAssessments.claimId, claimIds),
+              )
+          : [];
+
+      const sourcesStatsByDisease = new Map<
+        string,
+        { count: number; outdated: number }
+      >();
+      for (const s of linkedSourceRows) {
+        const cur = sourcesStatsByDisease.get(s.diseaseId) ?? {
+          count: 0,
+          outdated: 0,
+        };
+        cur.count += 1;
+        if (
+          currentYear - s.publicationYear > 5 ||
+          s.verificationStatus === "superseded" ||
+          s.verificationStatus === "retracted" ||
+          Boolean(s.supersededBySourceId)
+        ) {
+          cur.outdated += 1;
+        }
+        sourcesStatsByDisease.set(s.diseaseId, cur);
+      }
+
+      const linksByClaim = new Map<
+        string,
+        { count: number; hasIncomplete: boolean }
+      >();
+      for (const lk of claimLinkRows) {
+        const cur = linksByClaim.get(lk.claimId) ?? {
+          count: 0,
+          hasIncomplete: false,
+        };
+        cur.count += 1;
+        if (lk.precision !== "exact") cur.hasIncomplete = true;
+        linksByClaim.set(lk.claimId, cur);
+      }
+
+      const appByClaim = new Map<string, string>();
+      for (const app of claimAppRows) {
+        if (app.claimId && !appByClaim.has(app.claimId)) {
+          appByClaim.set(app.claimId, app.alignmentStatus);
+        }
+      }
+
+      const claimsStatsByDisease = new Map<
+        string,
+        {
+          total: number;
+          withoutSource: number;
+          incompleteLoc: number;
+          pendingBr: number;
+        }
+      >();
+      for (const c of claimRows) {
+        const cur = claimsStatsByDisease.get(c.diseaseId) ?? {
+          total: 0,
+          withoutSource: 0,
+          incompleteLoc: 0,
+          pendingBr: 0,
+        };
+        cur.total += 1;
+        const lk = linksByClaim.get(c.id);
+        if (!lk || lk.count === 0) cur.withoutSource += 1;
+        else if (lk.hasIncomplete) cur.incompleteLoc += 1;
+
+        const br = appByClaim.get(c.id);
+        if (
+          !br ||
+          br === "regulatory_pending_verification" ||
+          br === "under_national_evaluation"
+        ) {
+          cur.pendingBr += 1;
+        }
+        claimsStatsByDisease.set(c.diseaseId, cur);
+      }
+
+      return rows.map((row) => {
+        const srcStats = sourcesStatsByDisease.get(row.id) ?? {
+          count: 0,
+          outdated: 0,
+        };
+        const clStats = claimsStatsByDisease.get(row.id) ?? {
+          total: 0,
+          withoutSource: 0,
+          incompleteLoc: 0,
+          pendingBr: 0,
+        };
+        const reviewOverdue =
+          row.editorialStatus === "published" &&
+          (!row.lastReviewedAt || row.lastReviewedAt.getTime() < oneYearAgoMs);
+        const needsReview =
+          row.editorialStatus !== "published" ||
+          row.hasUnpublishedChanges ||
+          reviewOverdue ||
+          srcStats.outdated > 0 ||
+          clStats.withoutSource > 0;
+
+        return {
+          id: row.id,
+          specialtyId: row.specialtyId,
+          specialtyName: row.specialtyName,
+          specialtySlug: row.specialtySlug,
+          parentId: row.parentId,
+          slug: row.slug,
+          name: row.name,
+          summary: row.summary,
+          icd10Codes: Array.isArray(row.icd10Codes) ? row.icd10Codes : [],
+          visibility: row.visibility,
+          editorialStatus: row.editorialStatus,
+          reviewDecision: row.reviewDecision,
+          currentVersion: row.currentVersion,
+          hasUnpublishedChanges: row.hasUnpublishedChanges,
+          publishedVersionId: row.publishedVersionId,
+          updatedAt: row.updatedAt.toISOString(),
+          lastReviewedAt: row.lastReviewedAt
+            ? row.lastReviewedAt.toISOString()
+            : null,
+          lastReviewedBy: row.lastReviewedBy ?? null,
+          linkedSourcesCount: srcStats.count,
+          trackedClaimsCount: clStats.total,
+          claimsWithoutSourceCount: clStats.withoutSource,
+          incompleteLocationsCount: clStats.incompleteLoc,
+          pendingBrazilianApplicabilityCount: clStats.pendingBr,
+          outdatedSourcesCount: srcStats.outdated,
+          needsReview,
+        };
+      });
     },
     {
       env: runtimeEnv,
