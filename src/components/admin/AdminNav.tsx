@@ -11,6 +11,7 @@ import {
   ClipboardCheck,
   FileStack,
   LayoutDashboard,
+  Pill,
   Scale,
   Users,
 } from "lucide-react";
@@ -42,6 +43,12 @@ export function AdminNav({
       href: "/admin/biblioteca/doencas",
       label: "Doenças",
       icon: FileStack,
+      exact: false,
+    },
+    {
+      href: "/admin/medicamentos",
+      label: "Farmacologia",
+      icon: Pill,
       exact: false,
     },
     {

@@ -183,6 +183,33 @@ export default async function AdminDashboardPage() {
           <li className="flex flex-wrap items-center justify-between gap-3 py-3.5">
             <div>
               <p className="text-sm font-semibold text-[var(--color-text-primary)]">
+                Farmacologia, Posologias e Interações
+              </p>
+              <p className="text-xs text-[var(--color-text-secondary)]">
+                Revise monografias, valide fontes primárias de posologias
+                (pendências F-07), avalie interações (incluindo IECA + ARNI) e
+                acompanhe a trilha de auditoria.
+              </p>
+            </div>
+            <div className="flex items-center gap-4">
+              <Link
+                href="/admin/medicamentos"
+                className="text-xs font-medium text-[var(--color-brand-accent-foreground)] underline-offset-4 hover:underline"
+              >
+                Abrir farmacologia
+              </Link>
+              <Link
+                href="/admin/sus"
+                className="text-xs font-medium text-[var(--color-text-secondary)] underline-offset-4 hover:text-[var(--color-brand-accent)] hover:underline"
+              >
+                Quarentena SUS/ANVISA
+              </Link>
+            </div>
+          </li>
+
+          <li className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+            <div>
+              <p className="text-sm font-semibold text-[var(--color-text-primary)]">
                 Referências Científicas
               </p>
               <p className="text-xs text-[var(--color-text-secondary)]">
