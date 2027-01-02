@@ -34,6 +34,26 @@ export {
   type ReconciliationBatchResult,
 } from "./ingestion-engine";
 export {
+  assertConnectedDatabaseIdentity,
+  assertSafePharmacologyIngestionEnv,
+  decomposeSubstanceComponents,
+  evaluateAnvisaCmedSubstanceAgreement,
+  extractActiveMoietySignature,
+  mergeIngredientStateForIngestion,
+  mergeProductStateForIngestion,
+  resolveIngestionRunStatus,
+  type AnvisaCmedAgreementResult,
+  type AnvisaCmedAgreementStatus,
+  type ExistingIngredientSnapshot,
+  type ExistingProductSnapshot,
+  type IncomingIngredientSnapshot,
+  type IncomingProductSnapshot,
+  type IngestionRunTerminalStatus,
+  type MergedIngredientResult,
+  type MergedProductResult,
+  type SafeIngestionEnvTarget,
+} from "./ingestion-integrity";
+export {
   getPharmacologyDetailBySlug,
   loadLinkedMedicationsForPublishedChapter,
   loadPharmacologyCatalogForCurrentActor,

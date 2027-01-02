@@ -6,6 +6,7 @@ import type {
   PharmacologyQuarantineStatus,
 } from "@/db/schema/pharmacology";
 import { detectHighRiskCategory } from "./constants";
+import { evaluateAnvisaCmedSubstanceAgreement } from "./ingestion-integrity";
 
 export interface OfficialDcbEntry {
   readonly dcbCode: string;
@@ -288,7 +289,7 @@ export function buildOfficialDcbIndex(csvText: string): {
     (h) => /DCB/i.test(h) && /N|COD|NUM/i.test(stripAccentsPharma(h)),
   );
   const idxName = header.findIndex((h) =>
-    /DENOMINACAO\s+COMUM\s+BRASILEIRA|SUBSTANCIA|NOME\s+DCB/i.test(
+    /DENOMINACAO[\s_]+COMUM[\s_]+BRASILEIRA|SUBSTANCIA|NOME[\s_]+DCB/i.test(
       stripAccentsPharma(h),
     ),
   );
@@ -404,6 +405,7 @@ export function classifyIngredientIdentity(params: {
   readonly normalizedName: string;
   readonly hasConfirmedAnvisaProduct: boolean;
   readonly hasOnlyConflictingProducts: boolean;
+  readonly hasOnlyUnconfirmedProducts?: boolean;
   readonly officialDcbIndex?: ReadonlyMap<string, OfficialDcbEntry>;
   readonly renameNormalizedSet?: ReadonlySet<string>;
   readonly dcbSourceVersionLabel?: string;
@@ -452,6 +454,16 @@ export function classifyIngredientIdentity(params: {
       classification: "official_anvisa_name",
       method: "anvisa_reg9_confirmed_without_independent_dcb_file",
       sourceVersion: "ANVISA Dados Abertos 01/01/2027 + CMED 09/10/2026",
+      dcbCode: null,
+      dcbName: null,
+    };
+  }
+
+  if (params.hasOnlyUnconfirmedProducts) {
+    return {
+      classification: "unverified",
+      method: "anvisa_active_ingredient_missing_or_unconfirmed",
+      sourceVersion: "CMED 09/10/2026 vs ANVISA Dados Abertos 01/01/2027",
       dcbCode: null,
       dcbName: null,
     };
@@ -728,6 +740,8 @@ export function reconcileOfficialAnvisaCmedBatch(params: {
       isCombination: boolean;
       confidence: PharmacologyMatchConfidence;
       confirmedProducts: number;
+      probableProducts: number;
+      unconfirmedProducts: number;
       conflictingProducts: number;
     }
   >();
@@ -814,41 +828,63 @@ export function reconcileOfficialAnvisaCmedBatch(params: {
       continue;
     }
 
-    // Reconciliacao oficial por chave ANVISA de 9 digitos
+    // Reconciliacao oficial rigorosa por chave ANVISA de 9 digitos (F-04)
+    // Nunca utiliza firstSubToken nem confirma quando PRINCIPIO_ATIVO estiver vazio.
     const regHit = params.anvisaRegistryIndex.get(reg9) ?? null;
     let matchConfidence: PharmacologyMatchConfidence = "unconfirmed";
     let quarantineStatus: PharmacologyQuarantineStatus = "none";
     let quarantineReason: string | null = null;
 
     if (regHit) {
-      // Verifica se ha conflito de principio ativo entre CMED e DADOS_ABERTOS_MEDICAMENTOS
-      const regPaNorm = normalizePharmaText(regHit.activeIngredientRaw ?? "");
-      const firstSubToken = normalizedSubstance.split(/\s+|\+/)[0] ?? "";
-      const hasTokenAgreement =
-        !regPaNorm ||
-        regPaNorm.includes(firstSubToken) ||
-        normalizedSubstance.includes(regPaNorm.split(/\s+|\+/)[0] ?? "");
+      const agreement = evaluateAnvisaCmedSubstanceAgreement({
+        reg9,
+        cmedRawSubstance: rawSubstance,
+        anvisaRawActiveIngredient: regHit.activeIngredientRaw,
+        anvisaProductName: regHit.productName,
+        holderName: regHit.holderName ?? rawHolder,
+        officialDcbIndex: params.officialDcbIndex,
+      });
 
-      if (hasTokenAgreement) {
-        matchConfidence = "official_id_confirmed";
+      matchConfidence = agreement.matchConfidence;
+      quarantineStatus = agreement.quarantineStatus;
+      quarantineReason = agreement.reason;
+
+      if (agreement.status === "exact_match") {
         confirmedCount += 1;
-      } else {
-        matchConfidence = "conflicting";
-        quarantineStatus = "quarantined";
-        quarantineReason = `Divergência documental no registro ANVISA ${reg9}: CMED informa "${rawSubstance}", enquanto ANVISA Dados Abertos informa "${regHit.activeIngredientRaw ?? "vazio"}" (produto ANVISA="${regHit.productName}", titular="${regHit.holderName ?? rawHolder}").`;
-        conflictingCount += 1;
-        if (inconsistencies.length < 150) {
+      } else if (agreement.status === "salt_or_form_divergence") {
+        probableCount += 1;
+        if (inconsistencies.length < 150 && agreement.reason && agreement.inconsistencyCode) {
           inconsistencies.push({
-            code: "SUBSTANCE_CONFLICT_ANVISA_CMED",
+            code: agreement.inconsistencyCode,
             severity: "warning",
-            message: quarantineReason,
+            message: agreement.reason,
+            sampleRowRef: `reg:${reg9}`,
+          });
+        }
+      } else {
+        conflictingCount += 1;
+        if (inconsistencies.length < 150 && agreement.reason && agreement.inconsistencyCode) {
+          inconsistencies.push({
+            code: agreement.inconsistencyCode,
+            severity: "warning",
+            message: agreement.reason,
             sampleRowRef: `reg:${reg9}`,
           });
         }
       }
     } else {
       matchConfidence = "probable_text_match";
+      quarantineStatus = "quarantined";
+      quarantineReason = `Registro ANVISA ${reg9} não localizado em DADOS_ABERTOS_MEDICAMENTOS para "${rawSubstance}" (${rawProduct}). Mantido em quarentena (na dúvida, não confirmar).`;
       probableCount += 1;
+      if (inconsistencies.length < 150) {
+        inconsistencies.push({
+          code: "ANVISA_REG9_NOT_FOUND",
+          severity: "warning",
+          message: quarantineReason,
+          sampleRowRef: `reg:${reg9}`,
+        });
+      }
     }
 
     // Reconciliacao com TA_RESTRICAO_MEDICAMENTO (chave forte: produto + principio ativo)
@@ -874,6 +910,19 @@ export function reconcileOfficialAnvisaCmedBatch(params: {
       if (matchConfidence === "official_id_confirmed") {
         existingIng.confidence = "official_id_confirmed";
         existingIng.confirmedProducts += 1;
+      } else if (matchConfidence === "probable_text_match") {
+        existingIng.probableProducts += 1;
+        if (existingIng.confidence !== "official_id_confirmed") {
+          existingIng.confidence = "probable_text_match";
+        }
+      } else if (matchConfidence === "unconfirmed") {
+        existingIng.unconfirmedProducts += 1;
+        if (
+          existingIng.confidence !== "official_id_confirmed" &&
+          existingIng.confidence !== "probable_text_match"
+        ) {
+          existingIng.confidence = "unconfirmed";
+        }
       } else if (matchConfidence === "conflicting") {
         existingIng.conflictingProducts += 1;
       }
@@ -882,13 +931,10 @@ export function reconcileOfficialAnvisaCmedBatch(params: {
         displayName: cleanSubstanceDisplay,
         classes: new Set(therapeuticClass ? [therapeuticClass] : []),
         isCombination: rawSubstance.includes(";"),
-        confidence:
-          matchConfidence === "official_id_confirmed"
-            ? "official_id_confirmed"
-            : matchConfidence === "conflicting"
-              ? "conflicting"
-              : "strong_documentary_match",
+        confidence: matchConfidence,
         confirmedProducts: matchConfidence === "official_id_confirmed" ? 1 : 0,
+        probableProducts: matchConfidence === "probable_text_match" ? 1 : 0,
+        unconfirmedProducts: matchConfidence === "unconfirmed" ? 1 : 0,
         conflictingProducts: matchConfidence === "conflicting" ? 1 : 0,
       });
     }
@@ -951,7 +997,15 @@ export function reconcileOfficialAnvisaCmedBatch(params: {
       normalizedName,
       hasConfirmedAnvisaProduct: info.confirmedProducts > 0,
       hasOnlyConflictingProducts:
-        info.confirmedProducts === 0 && info.conflictingProducts > 0,
+        info.confirmedProducts === 0 &&
+        info.probableProducts === 0 &&
+        info.unconfirmedProducts === 0 &&
+        info.conflictingProducts > 0,
+      hasOnlyUnconfirmedProducts:
+        info.confirmedProducts === 0 &&
+        info.probableProducts === 0 &&
+        info.conflictingProducts === 0 &&
+        info.unconfirmedProducts > 0,
       officialDcbIndex: params.officialDcbIndex,
       renameNormalizedSet: params.renameNormalizedSet,
       dcbSourceVersionLabel: params.dcbSourceVersionLabel,

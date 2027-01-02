@@ -46,16 +46,28 @@ export type PharmacologyQuarantineStatus =
 
 export interface PharmacologyNameHistoryEntry {
   readonly previousName: string;
+  readonly newName?: string;
+  readonly changedFields?: readonly string[];
+  readonly previousValues?: Record<string, string | number | boolean | null>;
+  readonly newValues?: Record<string, string | number | boolean | null>;
   readonly source: string;
+  readonly referenceDate?: string | null;
+  readonly runId?: string | null;
   readonly recordedAt: string;
+  readonly origin?: "source_raw" | "system_reconciliation" | "human_review";
   readonly reason?: string;
 }
 
 export interface PharmacologyRegulatoryHistoryEntry {
   readonly runId: string;
   readonly recordedAt: string;
+  readonly sourceName?: string;
+  readonly competenceLabel?: string | null;
+  readonly origin?: "source_raw" | "system_reconciliation" | "human_review";
+  readonly reason?: string;
   readonly changedFields: readonly string[];
   readonly previousValues: Record<string, string | number | boolean | null>;
+  readonly newValues?: Record<string, string | number | boolean | null>;
 }
 
 export interface PharmacologyIngestionDiffSummary {

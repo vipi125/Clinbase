@@ -28,7 +28,7 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Impacto potencial:** Perda silenciosa de auditoria farmacêutica humana já concluída em reingestões mensais da CMED/ANVISA.
 - **Recomendação:** Preservar `match_confidence` com `CASE WHEN quarantine_status IN ('resolved_confirmed', 'resolved_rejected') THEN anvisa_regulatory_products.match_confidence ELSE excluded.match_confidence END`, e só atualizar campos DCB quando um arquivo DCB oficial for efetivamente fornecido.
 - **Exige revisão humana:** Não (correção técnica obrigatória antes da próxima ingestão nacional).
-- **Estado:** Confirmado.
+- **Estado:** Confirmado *(histórico Etapa 11)* → **Remediado no pipeline na Etapa 12B** via [`src/services/pharmacology/ingestion-integrity.ts`](../../src/services/pharmacology/ingestion-integrity.ts) (`mergeIngredientStateForIngestion` e `mergeProductStateForIngestion`) e defesa adicional em SQL `CASE`/`COALESCE` em [`scripts/pharmacology/ingest-national-br.ts`](../../scripts/pharmacology/ingest-national-br.ts); validado por 26 testes unitários e teste transacional com `ROLLBACK` no PostgreSQL `clinbase_dev` sem executar ingestão nacional (ver [STAGE_12B_INGESTION_INTEGRITY_REMEDIATION.md](./STAGE_12B_INGESTION_INTEGRITY_REMEDIATION.md)).
 
 ---
 
@@ -56,7 +56,7 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Impacto potencial:** Substâncias diferentes podem ser confirmadas como `official_id_confirmed` sem entrar em quarentena.
 - **Recomendação:** Remover stopwords de sal/forma química antes de comparar tokens principais e classificar `PRINCIPIO_ATIVO` vazio como `probable_text_match`/`unconfirmed`, nunca `official_id_confirmed`.
 - **Exige revisão humana:** Não.
-- **Estado:** Confirmado.
+- **Estado:** Confirmado *(histórico Etapa 11)* → **Remediado no pipeline na Etapa 12B** via `decomposeSubstanceComponents`, `extractActiveMoietySignature` e `evaluateAnvisaCmedSubstanceAgreement` em [`src/services/pharmacology/ingestion-integrity.ts`](../../src/services/pharmacology/ingestion-integrity.ts) integrados em [`src/services/pharmacology/ingestion-engine.ts`](../../src/services/pharmacology/ingestion-engine.ts) (eliminação total de `firstSubToken` e do bypass de `PRINCIPIO_ATIVO` vazio; regra "na dúvida, não confirmar" com quarentena automática); validado por testes unitários e teste transacional com `ROLLBACK` em `clinbase_dev` sem reingerir dados reais (ver [STAGE_12B_INGESTION_INTEGRITY_REMEDIATION.md](./STAGE_12B_INGESTION_INTEGRITY_REMEDIATION.md)).
 
 ### `F-05` — Defasagem regulatória confirmada: RENAME 2026 já vigente e CMED com competência de 09/10/2026
 - **Categoria:** Regulatório / SUS / Inteligência Econômica
@@ -104,7 +104,7 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Impacto potencial:** Impossibilidade de auditar evolução histórica por produto/ingrediente após múltiplas atualizações mensais CMED/ANVISA.
 - **Recomendação:** Implementar gravação append-only em `name_history` e `regulatory_history` quando houver mudança real de campos monitorados.
 - **Exige revisão humana:** Não.
-- **Estado:** Confirmado.
+- **Estado:** Confirmado *(histórico Etapa 11)* → **Remediado no pipeline na Etapa 12B** via `mergeIngredientStateForIngestion` e `mergeProductStateForIngestion` em [`src/services/pharmacology/ingestion-integrity.ts`](../../src/services/pharmacology/ingestion-integrity.ts) conectados a [`scripts/pharmacology/ingest-national-br.ts`](../../scripts/pharmacology/ingest-national-br.ts) (gravação apenas em mudança real, deduplicação, origem `source_raw` vs. `system_reconciliation`, `referenceDate`/`competenceLabel` nulos quando ausentes); validado por testes unitários e teste transacional com `ROLLBACK` em `clinbase_dev` sem alterar registros existentes (ver [STAGE_12B_INGESTION_INTEGRITY_REMEDIATION.md](./STAGE_12B_INGESTION_INTEGRITY_REMEDIATION.md)).
 
 ---
 
@@ -204,7 +204,7 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Impacto potencial:** Conflitos invisíveis na fila de auditoria caso o script legado seja rodado, e menor defesa contra erro humano de string de conexão.
 - **Recomendação:** Depreciar/unificar `ingest-official-br.ts` no pipeline nacional e aplicar trava explícita de ambiente (`assertDevDatabase`) idêntica a `scripts/db/env-guard.mjs`.
 - **Exige revisão humana:** Não.
-- **Estado:** Confirmado.
+- **Estado:** Confirmado *(histórico Etapa 11)* → **Remediado no pipeline na Etapa 12B** via `assertSafePharmacologyIngestionEnv`, `assertConnectedDatabaseIdentity` e `resolveIngestionRunStatus` aplicados em [`scripts/pharmacology/ingest-national-br.ts`](../../scripts/pharmacology/ingest-national-br.ts), [`scripts/pharmacology/ingest-official-br.ts`](../../scripts/pharmacology/ingest-official-br.ts) (com preenchimento explícito de `quarantineStatus`/`quarantineReason`/`quarantinedAt`) e [`scripts/pharmacology/seed-icfer-monographs.ts`](../../scripts/pharmacology/seed-icfer-monographs.ts), além de bloqueio contra remoção automática de quarentena e registro de falha fatal (`failed`/`partial_failure`); validado por testes unitários e teste transacional com `ROLLBACK` em `clinbase_dev` (ver [STAGE_12B_INGESTION_INTEGRITY_REMEDIATION.md](./STAGE_12B_INGESTION_INTEGRITY_REMEDIATION.md)).
 
 ### `F-17` — Cobertura de interações limitada a Enalapril (IECA) e ausência de `active_ingredient_b_id` em 4 pares
 - **Categoria:** Farmacologia Clínica / Interações

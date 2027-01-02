@@ -9,6 +9,7 @@ import {
   activeIngredients,
   anvisaRegulatoryProducts,
   pharmacologyIngestionRuns,
+  type PharmacologyIngestionInconsistency,
   type PharmacologySourceProvenance,
 } from "@/db/schema/pharmacology";
 import { renameEntries } from "@/db/schema/scientific";
@@ -21,10 +22,18 @@ import {
   reconcileOfficialAnvisaCmedBatch,
   type OfficialDcbEntry,
 } from "@/services/pharmacology/ingestion-engine";
+import {
+  assertConnectedDatabaseIdentity,
+  assertSafePharmacologyIngestionEnv,
+  mergeIngredientStateForIngestion,
+  mergeProductStateForIngestion,
+  resolveIngestionRunStatus,
+} from "@/services/pharmacology/ingestion-integrity";
 import { parseOfficialRename2024Pdf } from "@/services/pharmacology/rename-pdf-parser";
 
 function loadEnvLocal() {
   const envPath = path.resolve(process.cwd(), ".env.local");
+  if (!fs.existsSync(envPath)) return;
   const raw = fs.readFileSync(envPath, "utf8");
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -60,8 +69,12 @@ function chunkArray<T>(items: readonly T[], size: number): T[][] {
 
 async function main() {
   loadEnvLocal();
-  const localAppUrl = process.env.LOCAL_APP_DATABASE_URL;
-  if (!localAppUrl) throw new Error("LOCAL_APP_DATABASE_URL missing");
+  // F-16: Guarda explicita de ambiente (CLINBASE_DB_ENV=dev, clinbase_dev, clinbase_app, sem pooler, sem fallback silencioso)
+  const safeTarget = assertSafePharmacologyIngestionEnv({
+    env: process.env,
+    expectedDatabase: "clinbase_dev",
+    expectedRole: "clinbase_app",
+  });
 
   const sourcesDir =
     process.argv[2] ??
@@ -78,7 +91,9 @@ async function main() {
   );
 
   // 1. Parse em staging de todos os arquivos oficiais
-  console.log("[STAGE10 INGEST] Lendo e validando arquivos oficiais em staging...");
+  console.log(
+    `[NATIONAL INGEST] Alvo validado: ${safeTarget.database} (${safeTarget.username}@${safeTarget.host}). Lendo staging...`,
+  );
   const anvisaCsv = fs.readFileSync(anvisaPath, "latin1");
   const restrCsv = fs.readFileSync(restrPath, "latin1");
   const pmvgCsv = fs.readFileSync(pmvgPath, "utf8");
@@ -94,7 +109,11 @@ async function main() {
 
   let officialDcbIndex: Map<string, OfficialDcbEntry> | undefined;
   let dcbSourceVersionLabel: string | undefined;
-  if (dcbCsvPath && fs.existsSync(dcbCsvPath)) {
+  const hasDcbFile = Boolean(dcbCsvPath);
+  if (dcbCsvPath) {
+    if (!fs.existsSync(dcbCsvPath)) {
+      throw new Error(`Arquivo DCB informado em --dcb-csv não encontrado: ${dcbCsvPath}`);
+    }
     const dcbParsed = buildOfficialDcbIndex(fs.readFileSync(dcbCsvPath, "utf8"));
     if (!dcbParsed.headerValid) {
       throw new Error("Cabeçalho inválido no arquivo oficial DCB fornecido.");
@@ -110,7 +129,6 @@ async function main() {
     renameNormSet.add(r.normalizedIngredient);
   }
 
-  // Reconciliacao NACIONAL COMPLETA (sem filtro de amostra)
   const batch = reconcileOfficialAnvisaCmedBatch({
     cmedPmcCsvText: cmedCsv,
     anvisaRegistryIndex: anvisaReg.index,
@@ -127,6 +145,7 @@ async function main() {
 
   const cmedSha = sha256File(cmedPath);
   const nowIso = new Date().toISOString();
+  const cmedCompetenceLabel = "09/10/2026";
   const cmedProvenance: PharmacologySourceProvenance = {
     sourceName:
       "ANVISA Dados Abertos + CMED (PF/PMC/PMVG) + Restrições de Medicamentos — expansão nacional",
@@ -147,13 +166,17 @@ async function main() {
   });
 
   console.log(
-    `[STAGE10 INGEST] Staging concluído: ${batch.ingredients.length} princípios ativos, ${batch.products.length} apresentações (${batch.confirmedCount} confirmadas, ${batch.conflictingCount} quarentena, ${batch.rejectedCount} rejeitadas). Persistindo no Neon...`,
+    `[NATIONAL INGEST] Staging concluído: ${batch.ingredients.length} princípios ativos, ${batch.products.length} apresentações (${batch.confirmedCount} confirmadas, ${batch.probableCount} prováveis/quarentena, ${batch.conflictingCount} conflitantes/quarentena, ${batch.rejectedCount} rejeitadas).`,
   );
 
-  const summary = await withActorTransaction(
+  let summary;
+  try {
+    summary = await withActorTransaction(
     adminActor,
     async (tx) => {
-      // Busca ultima execucao bem-sucedida para calculo de diff
+      // F-16: Comprova identidade real da sessao PostgreSQL antes de qualquer escrita
+      await assertConnectedDatabaseIdentity(tx, "clinbase_dev", "clinbase_app");
+
       const [prevRun] = await tx
         .select({ id: pharmacologyIngestionRuns.id })
         .from(pharmacologyIngestionRuns)
@@ -199,14 +222,25 @@ async function main() {
         .returning({ id: pharmacologyIngestionRuns.id });
 
       const runId = runRow!.id;
+      const runInconsistencies: PharmacologyIngestionInconsistency[] = [
+        ...batch.inconsistencies.slice(0, 150),
+      ];
 
-      // Carrega estado atual de active_ingredients (para idempotencia e name_history)
+      // F-02 & F-08: Carrega estado completo de active_ingredients (incluindo DCB e name_history)
       const existingIngs = await tx
         .select({
           id: activeIngredients.id,
           normalizedName: activeIngredients.normalizedName,
           slug: activeIngredients.slug,
           displayName: activeIngredients.displayName,
+          dcbName: activeIngredients.dcbName,
+          dcbCode: activeIngredients.dcbCode,
+          matchConfidence: activeIngredients.matchConfidence,
+          identityClassification: activeIngredients.identityClassification,
+          identityVerificationMethod: activeIngredients.identityVerificationMethod,
+          identitySourceVersion: activeIngredients.identitySourceVersion,
+          identityVerifiedAt: activeIngredients.identityVerifiedAt,
+          nameHistory: activeIngredients.nameHistory,
         })
         .from(activeIngredients);
 
@@ -215,13 +249,15 @@ async function main() {
       );
       const existingSlugs = new Set(existingIngs.map((i) => i.slug));
 
-      // Upsert em lotes de active_ingredients
       let ingredientsInserted = 0;
       let ingredientsUpdated = 0;
+      let ingredientsUnchanged = 0;
+      let dcbDivergencesCount = 0;
+
       const ingChunks = chunkArray(batch.ingredients, 250);
       for (const chunk of ingChunks) {
         const values = chunk.map((ing) => {
-          const prev = existingIngByNorm.get(ing.normalizedName);
+          const prev = existingIngByNorm.get(ing.normalizedName) ?? null;
           let finalSlug = prev?.slug ?? ing.slug;
           if (!prev && existingSlugs.has(finalSlug)) {
             const h = crypto
@@ -232,25 +268,53 @@ async function main() {
             finalSlug = `${finalSlug.slice(0, 110)}-${h}`;
           }
           existingSlugs.add(finalSlug);
-          if (prev) ingredientsUpdated += 1;
-          else ingredientsInserted += 1;
+
+          const merged = mergeIngredientStateForIngestion({
+            existing: prev,
+            incoming: {
+              displayName: ing.displayName,
+              dcbName: ing.dcbName,
+              dcbCode: ing.dcbCode,
+              matchConfidence: ing.matchConfidence,
+              identityClassification: ing.identityClassification,
+              identityVerificationMethod: ing.identityVerificationMethod,
+              identitySourceVersion: ing.identitySourceVersion,
+            },
+            hasDcbFile,
+            runId,
+            sourceName: cmedProvenance.sourceName,
+            referenceDate: cmedProvenance.competenceOrVersion,
+            recordedAtIso: nowIso,
+          });
+
+          if (merged.dcbDivergence) {
+            dcbDivergencesCount += 1;
+            if (runInconsistencies.length < 200) {
+              runInconsistencies.push(merged.dcbDivergence);
+            }
+          }
+
+          if (!prev) ingredientsInserted += 1;
+          else if (merged.changed || merged.historyAppended) ingredientsUpdated += 1;
+          else ingredientsUnchanged += 1;
 
           return {
             slug: finalSlug,
             normalizedName: ing.normalizedName,
-            displayName: ing.displayName,
-            dcbName: ing.dcbName,
-            dcbCode: ing.dcbCode,
+            displayName: merged.displayName,
+            dcbName: merged.dcbName,
+            dcbCode: merged.dcbCode,
             therapeuticClasses: [...ing.therapeuticClasses],
             specialtyTags: [...ing.specialtyTags],
             isCombination: ing.isCombination,
             isHighRiskMedication: ing.isHighRiskMedication,
             highRiskCategory: ing.highRiskCategory,
-            matchConfidence: ing.matchConfidence,
-            identityClassification: ing.identityClassification,
-            identityVerificationMethod: ing.identityVerificationMethod,
-            identitySourceVersion: ing.identitySourceVersion,
-            identityVerifiedAt: new Date(),
+            matchConfidence: merged.matchConfidence,
+            identityClassification: merged.identityClassification,
+            identityVerificationMethod: merged.identityVerificationMethod,
+            identitySourceVersion: merged.identitySourceVersion,
+            identityVerifiedAt: merged.identityVerifiedAt,
+            nameHistory: [...merged.nameHistory],
             ingestionRunId: runId,
             sourceProvenance: cmedProvenance,
             isActive: true,
@@ -276,6 +340,7 @@ async function main() {
               identityVerificationMethod: sql`excluded.identity_verification_method`,
               identitySourceVersion: sql`excluded.identity_source_version`,
               identityVerifiedAt: sql`excluded.identity_verified_at`,
+              nameHistory: sql`excluded.name_history`,
               ingestionRunId: sql`excluded.ingestion_run_id`,
               sourceProvenance: sql`excluded.source_provenance`,
               updatedAt: sql`now()`,
@@ -283,7 +348,6 @@ async function main() {
           });
       }
 
-      // Recarrega mapa completo normalizedName -> id
       const allIngs = await tx
         .select({
           id: activeIngredients.id,
@@ -294,14 +358,35 @@ async function main() {
         allIngs.map((i) => [i.normalizedName, i.id]),
       );
 
-      // Carrega snapshot leve de anvisa_regulatory_products para diff real
+      // F-02, F-08 & F-16: Carrega estado completo de anvisa_regulatory_products
       const existingProds = await tx
         .select({
           dedupKey: anvisaRegulatoryProducts.dedupKey,
+          activeIngredientId: anvisaRegulatoryProducts.activeIngredientId,
+          commercialName: anvisaRegulatoryProducts.commercialName,
+          holderName: anvisaRegulatoryProducts.holderName,
+          anvisaRegistration9: anvisaRegulatoryProducts.anvisaRegistration9,
+          anvisaRegistration13: anvisaRegulatoryProducts.anvisaRegistration13,
+          ggremCode: anvisaRegulatoryProducts.ggremCode,
+          ean1: anvisaRegulatoryProducts.ean1,
+          registrationStatus: anvisaRegulatoryProducts.registrationStatus,
+          registrationExpiresAt: anvisaRegulatoryProducts.registrationExpiresAt,
+          presentationRaw: anvisaRegulatoryProducts.presentationRaw,
+          stripeClassification: anvisaRegulatoryProducts.stripeClassification,
+          dispensingRestriction: anvisaRegulatoryProducts.dispensingRestriction,
+          hospitalRestricted: anvisaRegulatoryProducts.hospitalRestricted,
+          pf18Cents: anvisaRegulatoryProducts.pf18Cents,
           pmc18Cents: anvisaRegulatoryProducts.pmc18Cents,
           pmvg18Cents: anvisaRegulatoryProducts.pmvg18Cents,
-          registrationStatus: anvisaRegulatoryProducts.registrationStatus,
+          cmedCompetence: anvisaRegulatoryProducts.cmedCompetence,
+          matchConfidence: anvisaRegulatoryProducts.matchConfidence,
           quarantineStatus: anvisaRegulatoryProducts.quarantineStatus,
+          quarantineReason: anvisaRegulatoryProducts.quarantineReason,
+          quarantineAuditNote: anvisaRegulatoryProducts.quarantineAuditNote,
+          quarantinedAt: anvisaRegulatoryProducts.quarantinedAt,
+          quarantineResolvedAt: anvisaRegulatoryProducts.quarantineResolvedAt,
+          quarantineResolvedBy: anvisaRegulatoryProducts.quarantineResolvedBy,
+          regulatoryHistory: anvisaRegulatoryProducts.regulatoryHistory,
         })
         .from(anvisaRegulatoryProducts);
 
@@ -322,27 +407,47 @@ async function main() {
             const aiId = ingIdByNorm.get(p.ingredientNormalizedName);
             if (!aiId) return null;
             seenInThisRun.add(p.dedupKey);
-            const prev = existingProdMap.get(p.dedupKey);
+            const prev = existingProdMap.get(p.dedupKey) ?? null;
+
+            const merged = mergeProductStateForIngestion({
+              existing: prev,
+              incoming: {
+                activeIngredientId: aiId,
+                commercialName: p.commercialName,
+                holderName: p.holderName,
+                anvisaRegistration9: p.anvisaRegistration9,
+                anvisaRegistration13: p.anvisaRegistration13,
+                ggremCode: p.ggremCode,
+                ean1: p.ean1,
+                registrationStatus: p.registrationStatus,
+                registrationExpiresAt: p.registrationExpiresAt,
+                presentationRaw: p.presentationRaw,
+                stripeClassification: p.stripeClassification,
+                dispensingRestriction: p.dispensingRestriction,
+                hospitalRestricted: p.hospitalRestricted,
+                pf18Cents: p.pf18Cents,
+                pmc18Cents: p.pmc18Cents,
+                pmvg18Cents: p.pmvg18Cents,
+                cmedCompetence: cmedCompetenceLabel,
+                matchConfidence: p.matchConfidence,
+                quarantineStatus: p.quarantineStatus,
+                quarantineReason: p.quarantineReason,
+              },
+              runId,
+              sourceName: cmedProvenance.sourceName,
+              competenceLabel: cmedCompetenceLabel,
+              recordedAtIso: nowIso,
+            });
+
             if (!prev) {
               productsInserted += 1;
-              if (p.quarantineStatus === "quarantined") newlyQuarantined += 1;
+            } else if (merged.changed) {
+              productsUpdated += 1;
             } else {
-              const changed =
-                prev.pmc18Cents !== p.pmc18Cents ||
-                prev.pmvg18Cents !== p.pmvg18Cents ||
-                prev.registrationStatus !== p.registrationStatus ||
-                prev.quarantineStatus !== p.quarantineStatus;
-              if (changed) {
-                productsUpdated += 1;
-                if (
-                  prev.quarantineStatus !== "quarantined" &&
-                  p.quarantineStatus === "quarantined"
-                ) {
-                  newlyQuarantined += 1;
-                }
-              } else {
-                productsUnchanged += 1;
-              }
+              productsUnchanged += 1;
+            }
+            if (merged.newlyQuarantined) {
+              newlyQuarantined += 1;
             }
 
             return {
@@ -379,12 +484,15 @@ async function main() {
               pmc20Cents: p.pmc20Cents,
               pmvgSemImpostosCents: p.pmvgSemImpostosCents,
               pmvg18Cents: p.pmvg18Cents,
-              cmedCompetence: "09/10/2026",
-              matchConfidence: p.matchConfidence,
-              quarantineStatus: p.quarantineStatus,
-              quarantineReason: p.quarantineReason,
-              quarantinedAt:
-                p.quarantineStatus === "quarantined" ? new Date() : null,
+              cmedCompetence: cmedCompetenceLabel,
+              matchConfidence: merged.matchConfidence,
+              quarantineStatus: merged.quarantineStatus,
+              quarantineReason: merged.quarantineReason,
+              quarantineAuditNote: merged.quarantineAuditNote,
+              quarantinedAt: merged.quarantinedAt,
+              quarantineResolvedAt: merged.quarantineResolvedAt,
+              quarantineResolvedBy: merged.quarantineResolvedBy,
+              regulatoryHistory: [...merged.regulatoryHistory],
               firstSeenRunId: runId,
               lastSeenRunId: runId,
               ingestionRunId: runId,
@@ -407,6 +515,10 @@ async function main() {
               productType: sql`excluded.product_type`,
               holderName: sql`excluded.holder_name`,
               holderCnpj: sql`excluded.holder_cnpj`,
+              anvisaRegistration9: sql`excluded.anvisa_registration_9`,
+              anvisaRegistration13: sql`excluded.anvisa_registration_13`,
+              ggremCode: sql`excluded.ggrem_code`,
+              ean1: sql`excluded.ean1`,
               registrationStatus: sql`excluded.registration_status`,
               registrationExpiresAt: sql`excluded.registration_expires_at`,
               therapeuticClass: sql`excluded.therapeutic_class`,
@@ -431,11 +543,12 @@ async function main() {
               pmvgSemImpostosCents: sql`excluded.pmvg_sem_impostos_cents`,
               pmvg18Cents: sql`excluded.pmvg_18_cents`,
               cmedCompetence: sql`excluded.cmed_competence`,
-              matchConfidence: sql`excluded.match_confidence`,
-              // Preserva resolucao humana caso o conflito ja tenha sido auditado manualmente
-              quarantineStatus: sql`CASE WHEN ${anvisaRegulatoryProducts.quarantineStatus} IN ('resolved_confirmed', 'resolved_rejected') THEN ${anvisaRegulatoryProducts.quarantineStatus} ELSE excluded.quarantine_status END`,
-              quarantineReason: sql`COALESCE(excluded.quarantine_reason, ${anvisaRegulatoryProducts.quarantineReason})`,
+              // Defesa adicional em SQL (F-02 & F-16): preserva match_confidence e quarentena de decisoes humanas e quarentenas ativas
+              matchConfidence: sql`CASE WHEN ${anvisaRegulatoryProducts.quarantineStatus} IN ('resolved_confirmed', 'resolved_rejected') THEN ${anvisaRegulatoryProducts.matchConfidence} ELSE excluded.match_confidence END`,
+              quarantineStatus: sql`CASE WHEN ${anvisaRegulatoryProducts.quarantineStatus} IN ('resolved_confirmed', 'resolved_rejected', 'quarantined') THEN ${anvisaRegulatoryProducts.quarantineStatus} ELSE excluded.quarantine_status END`,
+              quarantineReason: sql`CASE WHEN ${anvisaRegulatoryProducts.quarantineStatus} IN ('resolved_confirmed', 'resolved_rejected') THEN ${anvisaRegulatoryProducts.quarantineReason} ELSE COALESCE(${anvisaRegulatoryProducts.quarantineReason}, excluded.quarantine_reason) END`,
               quarantinedAt: sql`COALESCE(${anvisaRegulatoryProducts.quarantinedAt}, excluded.quarantined_at)`,
+              regulatoryHistory: sql`excluded.regulatory_history`,
               lastSeenRunId: sql`excluded.last_seen_run_id`,
               ingestionRunId: sql`excluded.ingestion_run_id`,
               sourceProvenance: sql`excluded.source_provenance`,
@@ -444,7 +557,7 @@ async function main() {
           });
       }
 
-      // Vincula RENAME 2024 a todos os 2.257 principios ativos nacionais (match exato ou por sal/base)
+      // Vincula RENAME 2024 a todos os principios ativos nacionais (match exato ou por sal/base)
       const allRename = await tx
         .select({
           id: renameEntries.id,
@@ -472,7 +585,6 @@ async function main() {
         "sodio ",
       ];
 
-      // Indice secundario sem prefixo de sal para correspondencia documental forte RENAME <-> ANVISA
       const baseSaltToIngId = new Map<string, string>();
       for (const [norm, id] of ingIdByNorm.entries()) {
         for (const pfx of saltPrefixes) {
@@ -520,10 +632,18 @@ async function main() {
         missingFromLatest,
       };
 
+      const terminalStatus = resolveIngestionRunStatus({
+        abortedCritical: batch.abortedCritical,
+        conflictingCount: batch.conflictingCount,
+        rejectedCount: batch.rejectedCount,
+        dcbDivergencesCount,
+      });
+
       await tx
         .update(pharmacologyIngestionRuns)
         .set({
-          status: "completed",
+          status: terminalStatus,
+          inconsistencies: runInconsistencies,
           diffSummary,
           finishedAt: new Date(),
         })
@@ -535,9 +655,12 @@ async function main() {
         entityType: "pharmacology_ingestion_run",
         entityId: runId,
         metadata: {
+          status: terminalStatus,
           ingredientsTotal: batch.ingredients.length,
           ingredientsInserted,
           ingredientsUpdated,
+          ingredientsUnchanged,
+          dcbDivergencesCount,
           productsTotal: batch.products.length,
           diffSummary,
           renameLinkedTotal,
@@ -547,11 +670,15 @@ async function main() {
 
       return {
         runId,
+        status: terminalStatus,
         ingredientsTotal: batch.ingredients.length,
         ingredientsInserted,
         ingredientsUpdated,
+        ingredientsUnchanged,
+        dcbDivergencesCount,
         productsTotal: batch.products.length,
         confirmedCount: batch.confirmedCount,
+        probableCount: batch.probableCount,
         conflictingQuarantined: batch.conflictingCount,
         rejectedCount: batch.rejectedCount,
         diffSummary,
@@ -560,13 +687,70 @@ async function main() {
         renameLinkedNow,
       };
     },
-    { localFallbackUrl: localAppUrl },
+    { localFallbackUrl: safeTarget.connectionString },
   );
+  } catch (err) {
+    // F-16E: Registra execucao interrompida/fatal como 'failed' (transacao principal sofreu rollback atomico)
+    const errMsg = err instanceof Error ? err.message : String(err);
+    try {
+      await withActorTransaction(
+        adminActor,
+        async (tx) => {
+          await assertConnectedDatabaseIdentity(tx, "clinbase_dev", "clinbase_app");
+          await tx.insert(pharmacologyIngestionRuns).values({
+            sourceKey: "cmed_anvisa_national_full",
+            sourceName:
+              "Expansão Nacional Completa ANVISA + CMED (PF/PMC/PMVG) + Restrições + RENAME 2024",
+            sourceUrl: "https://dados.anvisa.gov.br/dados/TA_PRECO_MEDICAMENTO.csv",
+            competenceLabel:
+              "CMED 09/10/2026 · ANVISA 01/01/2027 · RENAME 2024 2ª ed.",
+            fileName: "TA_PRECO_MEDICAMENTO.csv",
+            fileSha256: cmedSha,
+            fileEncoding: "utf-8",
+            fileDelimiter: ";",
+            expectedColumns: [
+              "SUBSTÂNCIA",
+              "LABORATÓRIO",
+              "REGISTRO",
+              "CÓDIGO GGREM",
+              "PRODUTO",
+              "APRESENTAÇÃO",
+              "PF 18%",
+              "PMC 18%",
+              "PMVG 18%",
+              "TARJA",
+            ],
+            status: resolveIngestionRunStatus({ fatalError: true }),
+            rowsRead: batch.rowsRead,
+            rowsNormalized: 0,
+            confirmedCount: 0,
+            probableCount: 0,
+            conflictingCount: batch.conflictingCount,
+            rejectedCount: batch.rejectedCount,
+            duplicatesSkipped: batch.duplicatesSkipped,
+            inconsistencies: [
+              {
+                code: "INGESTION_INTERRUPTED_FATAL",
+                severity: "error",
+                message: `Execução interrompida (rollback aplicado): ${errMsg.slice(0, 500)}`,
+              },
+            ],
+            triggeredBy: adminActorId,
+            finishedAt: new Date(),
+          });
+        },
+        { localFallbackUrl: safeTarget.connectionString },
+      );
+    } catch {
+      // Nao mascarar o erro original caso o banco esteja indisponivel
+    }
+    throw err;
+  }
 
   console.log(JSON.stringify(summary, null, 2));
 }
 
 main().catch((err) => {
-  console.error("STAGE10_NATIONAL_INGEST_FAIL:", err);
+  console.error("NATIONAL_INGEST_FAIL:", err);
   process.exit(1);
 });

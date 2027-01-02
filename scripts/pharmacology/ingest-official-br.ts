@@ -21,6 +21,11 @@ import {
   normalizePharmaText,
   reconcileOfficialAnvisaCmedBatch,
 } from "@/services/pharmacology/ingestion-engine";
+import {
+  assertConnectedDatabaseIdentity,
+  assertSafePharmacologyIngestionEnv,
+  resolveIngestionRunStatus,
+} from "@/services/pharmacology/ingestion-integrity";
 import { parseOfficialRename2024Pdf } from "@/services/pharmacology/rename-pdf-parser";
 
 const TARGET_CLINICAL_KEYWORDS = [
@@ -224,8 +229,12 @@ function isTargetClinicalSubstance(normalizedSub: string): boolean {
 
 async function main() {
   loadEnvLocal();
-  const localAppUrl = process.env.LOCAL_APP_DATABASE_URL;
-  if (!localAppUrl) throw new Error("LOCAL_APP_DATABASE_URL missing");
+  const safeTarget = assertSafePharmacologyIngestionEnv({
+    env: process.env,
+    expectedDatabase: "clinbase_dev",
+    expectedRole: "clinbase_app",
+  });
+  const localAppUrl = safeTarget.connectionString;
 
   const sourcesDir =
     process.env.CLINBASE_PHARMA_SOURCES_DIR ??
@@ -345,6 +354,8 @@ async function main() {
   const persistenceSummary = await withActorTransaction(
     adminActor,
     async (tx) => {
+      await assertConnectedDatabaseIdentity(tx, "clinbase_dev", "clinbase_app");
+
       // 1. Registrar run ANVISA/CMED
       const [cmedRun] = await tx
         .insert(pharmacologyIngestionRuns)
@@ -368,7 +379,11 @@ async function main() {
             "PMVG 18 %",
             "TARJA",
           ],
-          status: batch.conflictingCount > 0 ? "completed_with_warnings" : "completed",
+          status: resolveIngestionRunStatus({
+            abortedCritical: batch.abortedCritical,
+            conflictingCount: batch.conflictingCount,
+            rejectedCount: batch.rejectedCount,
+          }),
           rowsRead: batch.rowsRead,
           rowsNormalized: batch.rowsNormalized,
           confirmedCount: batch.confirmedCount,
@@ -484,6 +499,12 @@ async function main() {
             pmvg18Cents: prod.pmvg18Cents,
             cmedCompetence: "2026-10-09",
             matchConfidence: prod.matchConfidence,
+            quarantineStatus: prod.quarantineStatus,
+            quarantineReason: prod.quarantineReason,
+            quarantinedAt:
+              prod.quarantineStatus === "quarantined" ? new Date() : null,
+            firstSeenRunId: cmedRunId,
+            lastSeenRunId: cmedRunId,
             ingestionRunId: cmedRunId,
             sourceProvenance: cmedProvenance,
             isActive: true,

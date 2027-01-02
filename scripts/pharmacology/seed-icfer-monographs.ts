@@ -15,6 +15,10 @@ import {
   activeIngredients,
   diseaseActiveIngredientLinks,
 } from "@/db/schema/pharmacology";
+import {
+  assertConnectedDatabaseIdentity,
+  assertSafePharmacologyIngestionEnv,
+} from "@/services/pharmacology/ingestion-integrity";
 
 function loadEnvLocal() {
   const envPath = path.resolve(process.cwd(), ".env.local");
@@ -1574,8 +1578,11 @@ const INTERACTIONS: readonly InteractionSeedSpec[] = [
 
 async function main() {
   loadEnvLocal();
-  const localAppUrl = process.env.LOCAL_APP_DATABASE_URL;
-  if (!localAppUrl) throw new Error("LOCAL_APP_DATABASE_URL missing");
+  const safeTarget = assertSafePharmacologyIngestionEnv({
+    env: process.env,
+    expectedDatabase: "clinbase_dev",
+    expectedRole: "clinbase_app",
+  });
 
   const adminActorId =
     process.env.CLINBASE_DEV_ADMIN_ID ?? "6RbkpAHiIBjnDr6wH4XuBAWqtYJx8eIC";
@@ -1587,6 +1594,8 @@ async function main() {
   const result = await withActorTransaction(
     adminActor,
     async (tx) => {
+      await assertConnectedDatabaseIdentity(tx, "clinbase_dev", "clinbase_app");
+
       // Resolve IDs de fontes reais ja existentes no banco
       const allSources = await tx
         .select({ id: sources.id, title: sources.title, versionLabel: sources.versionLabel })
@@ -1940,7 +1949,7 @@ async function main() {
         publishedCount: 0,
       };
     },
-    { localFallbackUrl: localAppUrl },
+    { localFallbackUrl: safeTarget.connectionString },
   );
 
   console.log(JSON.stringify(result, null, 2));
