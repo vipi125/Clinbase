@@ -92,7 +92,7 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Impacto potencial:** Quebra de rastreabilidade clínica se qualquer esquema for revisado/publicado com fonte incompatível.
 - **Recomendação:** Cadastrar e vincular as fontes primárias corretas (Diretriz Brasileira de HAS, PCDT DM2 2026, PCDT DRC, Diretriz de FA, Manual de Gestação de Alto Risco do MS) antes de submeter à revisão clínica.
 - **Exige revisão humana:** Sim (revisor clínico).
-- **Estado:** Confirmado.
+- **Estado:** Confirmado *(histórico Etapa 11)* → **Vínculos incorretos removidos com auditoria na Etapa 12C-A** (`7/7` `source_id` incorretos alterados para `NULL` em `clinbase_dev` com `7` registros imutáveis em `audit_logs` e marcação explícita `[PENDENTE DE CONFERÊNCIA E VÍNCULO DE FONTE PRIMÁRIA]`, preservando doses e `draft_extracted`); **aguarda cadastro das fontes primárias ausentes (SBC HAS, ESC/SBC FA, Manual Gestação Alto Risco MS) e revisão clínica humana para encerramento definitivo** (ver [STAGE_12C_A_IMPLEMENTATION_REPORT.md](./STAGE_12C_A_IMPLEMENTATION_REPORT.md)).
 
 ### `F-08` — `name_history` e `regulatory_history` nunca são populados na ingestão nacional
 - **Categoria:** Auditoria / Rastreabilidade Histórica
@@ -180,7 +180,7 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Impacto potencial:** Omissão de alerta crítico de interação medicamentosa na prescrição assim que as monografias/interações forem publicadas.
 - **Recomendação:** Fazer correspondência primariamente por `activeIngredientId` (com fallback normalizado sem prefixos de sal) e popular `knownPublishedInteractions` também no `useEffect` de `initialIngredientSlug`.
 - **Exige revisão humana:** Não.
-- **Estado:** Confirmado.
+- **Estado:** Confirmado *(histórico Etapa 11)* → **Remediado em software na Etapa 12C-A** via [`src/services/pharmacology/interaction-matcher.ts`](../../src/services/pharmacology/interaction-matcher.ts) (hierarquia em 3 níveis, zero `split(" ")[0]`, bidirecionalidade, bloqueio absoluto de `draft`, distinção dos 3 estados), [`src/services/pharmacology/pharmacology-service.ts`](../../src/services/pharmacology/pharmacology-service.ts) e [`src/components/prescriptions/PrescriptionBuilderClient.tsx`](../../src/components/prescriptions/PrescriptionBuilderClient.tsx) (incluindo `?medicamento=` e edição), validado por testes unitários/UI e PostgreSQL real com `ROLLBACK` (ver [STAGE_12C_A_IMPLEMENTATION_REPORT.md](./STAGE_12C_A_IMPLEMENTATION_REPORT.md)).
 
 ### `F-15` — Metadados incompletos em `ADA 2027` e `DAS 2025` e lacuna sobre insulinas análogas no `PCDT DM2 2026`
 - **Categoria:** Documentação Científica / SUS
@@ -216,7 +216,7 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Impacto potencial:** Cobertura de classe incompleta para prescrições com outros IECAs ou AINEs/verapamil/digoxina (mitigada hoje pelo aviso explícito de cobertura parcial).
 - **Recomendação:** Expandir pares por `active_ingredient_b_id` (ou vínculo por classe farmacológica) em etapa futura de evolução de interações, mantendo o aviso de cobertura parcial enquanto não houver base completa.
 - **Exige revisão humana:** Sim (validação clínica/farmacológica).
-- **Estado:** Confirmado.
+- **Estado:** Confirmado *(histórico Etapa 11)* → **Remediação técnica e estrutural concluída na Etapa 12C-A** (`interaction-matcher.ts` + `pharmacology-service.ts` cobrindo todos os `15` registros IECA — `7` monofármacos e `8` associações fixas — e ambos os registros ARNI; `inter:furosemida:digoxina` vinculado a `digoxina` com trilha em `audit_logs`; regras de grupo `NON_DHP_CCB` e classe `SYSTEMIC_NSAID` mantidas sem distorcer o escopo); **revisão clínica humana e publicação editorial das `12` interações em `draft` seguem pendentes** (ver [STAGE_12C_A_IMPLEMENTATION_REPORT.md](./STAGE_12C_A_IMPLEMENTATION_REPORT.md)).
 
 ---
 

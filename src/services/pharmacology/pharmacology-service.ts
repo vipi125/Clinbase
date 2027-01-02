@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import {
   AuthConfigurationError,
   AuthDatabaseUnavailableError,
@@ -29,6 +29,12 @@ import {
 import { renameEntries } from "@/db/schema/scientific";
 import { tryResolveCloudflareAppEnv } from "@/services/library/library-service";
 import { searchPharmacologyCatalog } from "./catalog-search";
+import {
+  buildPharmacologicalComposition,
+  inferInteractionRuleStructure,
+  type InteractionRuleScope,
+  type PharmacologicalInteractionClass,
+} from "./interaction-matcher";
 import { isPharmacologyDbUnavailable } from "./pharmacology-errors";
 
 export interface PharmacologyCatalogItem {
@@ -207,7 +213,17 @@ export interface PharmacologySusAccessDetail {
 
 export interface PharmacologyInteractionDetail {
   readonly id: string;
+  readonly dedupKey?: string | null;
+  readonly medicationAId?: string | null;
+  readonly medicationBId?: string | null;
+  readonly activeIngredientAId?: string | null;
+  readonly activeIngredientBId?: string | null;
+  readonly sourceIngredientSlug?: string | null;
+  readonly sourceIngredientName?: string | null;
   readonly interactingSubstanceName: string;
+  readonly interactionScope?: InteractionRuleScope;
+  readonly sourceClassKey?: PharmacologicalInteractionClass | null;
+  readonly targetClassKey?: PharmacologicalInteractionClass | null;
   readonly severity: string;
   readonly evidenceLevel: string;
   readonly mechanism: string | null;
@@ -426,7 +442,7 @@ export async function getPharmacologyDetailBySlug(
           };
 
           // Defesa em profundidade (F-01): leitores publicos recebem exclusivamente
-          // esquemas com clinical_review_status = 'clinically_reviewed' e interacoes 'published',
+          // esquemas com clinical_review_status = 'clinically_reviewed',
           // independentemente das politicas RLS (migration 0012).
           const rawDosages = await tx
             .select()
@@ -471,32 +487,139 @@ export async function getPharmacologyDetailBySlug(
             sourceLocation: d.sourceLocation ?? null,
             clinicalReviewStatus: d.clinicalReviewStatus,
           }));
-
-          const rawInteractions = await tx
-            .select()
-            .from(medicationInteractions)
-            .where(
-              and(
-                eq(medicationInteractions.medicationAId, medRow.id),
-                ...(isEditorialViewer
-                  ? []
-                  : [eq(medicationInteractions.editorialStatus, "published")]),
-              ),
-            );
-          interactionRows = rawInteractions.map((i) => ({
-            id: i.id,
-            interactingSubstanceName: i.interactingSubstanceName,
-            severity: i.severity,
-            evidenceLevel: i.evidenceLevel,
-            mechanism: i.mechanism,
-            clinicalEffect: i.clinicalEffect,
-            management: i.management,
-            populationContext: i.populationContext,
-            sourceCitation: i.sourceCitation,
-            sourceLocation: i.sourceLocation,
-            editorialStatus: i.editorialStatus,
-          }));
         }
+
+        // Etapa 12C-A (F-14 & F-17): Consulta bidirecional (A x B e B x A) e por
+        // composicao/classe estruturada (cobrindo os 15 IECAs e ambos os registros ARNI),
+        // preservando rigorosamente o filtro editorial_status = 'published' para nao-editores
+        // e todas as politicas RLS da Etapa 12A (migration 0012).
+        const ingComp = buildPharmacologicalComposition({
+          activeIngredientId: ing.id,
+          ingredientSlug: ing.slug,
+          displayName: ing.displayName,
+          dcbName: ing.dcbName,
+          dcbCode: ing.dcbCode,
+          synonyms: ing.synonyms,
+          isCombination: ing.isCombination,
+        });
+
+        const directOrConditions = [
+          eq(medicationInteractions.activeIngredientAId, ing.id),
+          eq(medicationInteractions.activeIngredientBId, ing.id),
+        ];
+        if (medRow) {
+          directOrConditions.push(
+            eq(medicationInteractions.medicationAId, medRow.id),
+            eq(medicationInteractions.medicationBId, medRow.id),
+          );
+        }
+
+        // Se o ingrediente pertencer a uma classe de interacao monitorada (ex.: IECA, ARNI,
+        // NON_DHP_CCB, DIGITALIS, SYSTEMIC_NSAID), inclui tambem regras editoriais de classe/grupo
+        // visiveis para o papel atual (RLS + filtro published para publico).
+        const hasTrackedClass = ingComp.pharmacologicalClasses.length > 0;
+
+        const interactionWhere = hasTrackedClass
+          ? isEditorialViewer
+            ? undefined
+            : eq(medicationInteractions.editorialStatus, "published")
+          : and(
+              or(...directOrConditions),
+              ...(isEditorialViewer
+                ? []
+                : [eq(medicationInteractions.editorialStatus, "published")]),
+            );
+
+        const rawInteractions = await tx
+          .select({
+            id: medicationInteractions.id,
+            dedupKey: medicationInteractions.dedupKey,
+            medicationAId: medicationInteractions.medicationAId,
+            medicationBId: medicationInteractions.medicationBId,
+            activeIngredientAId: medicationInteractions.activeIngredientAId,
+            activeIngredientBId: medicationInteractions.activeIngredientBId,
+            interactingSubstanceName: medicationInteractions.interactingSubstanceName,
+            severity: medicationInteractions.severity,
+            evidenceLevel: medicationInteractions.evidenceLevel,
+            mechanism: medicationInteractions.mechanism,
+            clinicalEffect: medicationInteractions.clinicalEffect,
+            management: medicationInteractions.management,
+            populationContext: medicationInteractions.populationContext,
+            sourceCitation: medicationInteractions.sourceCitation,
+            sourceLocation: medicationInteractions.sourceLocation,
+            editorialStatus: medicationInteractions.editorialStatus,
+            sourceIngredientSlug: activeIngredients.slug,
+            sourceIngredientName: activeIngredients.displayName,
+          })
+          .from(medicationInteractions)
+          .leftJoin(
+            activeIngredients,
+            eq(medicationInteractions.activeIngredientAId, activeIngredients.id),
+          )
+          .where(interactionWhere);
+
+        const seenInteractionIds = new Set<string>();
+        interactionRows = rawInteractions
+          .map((row) => {
+            const structure = inferInteractionRuleStructure({
+              dedupKey: row.dedupKey,
+              activeIngredientAId: row.activeIngredientAId,
+              activeIngredientBId: row.activeIngredientBId,
+              sourceIngredientName: row.sourceIngredientName,
+              interactingSubstanceName: row.interactingSubstanceName,
+            });
+
+            const isDirect =
+              row.activeIngredientAId === ing.id ||
+              row.activeIngredientBId === ing.id ||
+              (medRow !== undefined &&
+                (row.medicationAId === medRow.id || row.medicationBId === medRow.id));
+
+            const isClassRelevant =
+              (structure.sourceClassKey !== null &&
+                ingComp.pharmacologicalClasses.includes(structure.sourceClassKey)) ||
+              (structure.targetClassKey !== null &&
+                ingComp.pharmacologicalClasses.includes(structure.targetClassKey));
+
+            const isAliasEquivalent =
+              row.sourceIngredientName !== null &&
+              ingComp.validatedAliases.length > 0 &&
+              buildPharmacologicalComposition({
+                displayName: row.sourceIngredientName,
+              }).validatedAliases.some((a) => ingComp.validatedAliases.includes(a));
+
+            if (!isDirect && !isClassRelevant && !isAliasEquivalent) {
+              return null;
+            }
+
+            if (seenInteractionIds.has(row.id)) return null;
+            seenInteractionIds.add(row.id);
+
+            return {
+              id: row.id,
+              dedupKey: row.dedupKey ?? null,
+              medicationAId: row.medicationAId,
+              medicationBId: row.medicationBId ?? null,
+              activeIngredientAId: row.activeIngredientAId ?? null,
+              activeIngredientBId: row.activeIngredientBId ?? null,
+              sourceIngredientSlug: row.sourceIngredientSlug ?? null,
+              sourceIngredientName: row.sourceIngredientName ?? null,
+              interactingSubstanceName: row.interactingSubstanceName,
+              interactionScope: structure.interactionScope,
+              sourceClassKey: structure.sourceClassKey,
+              targetClassKey: structure.targetClassKey,
+              severity: row.severity,
+              evidenceLevel: row.evidenceLevel,
+              mechanism: row.mechanism,
+              clinicalEffect: row.clinicalEffect,
+              management: row.management,
+              populationContext: row.populationContext,
+              sourceCitation: row.sourceCitation,
+              sourceLocation: row.sourceLocation,
+              editorialStatus: row.editorialStatus,
+            };
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null);
 
         // Defesa em profundidade (F-03): leitores publicos recebem exclusivamente
         // registros SUS com verification_status = 'verified', independentemente do RLS.

@@ -207,3 +207,12 @@ Criar suíte dedicada `tests/unit/stage12c-a-prescription-interactions.test.tsx`
 | **Conferência de PDFs integrais (`F-07` #2 — `UV-01`)** | Escolher entre `PCDT DM2 2026`, `PCDT DRC` ou desdobrar `dapagliflozina:dm2-drc` em 2 esquemas distintos com conferência de página/TFGe. | Exige decisão editorial/clínica humana. |
 | **Publicação de interações (`F-17`)** | Todas as `12` interações estão em `draft`. | A 12C-A implementa, integra e testa o motor completo (com fixtures `published` nos testes), mas **mantém `0` interações publicadas no banco** até aprovação clínica humana na Etapa 14. |
 | **Decisão sobre o 2º registro ARNI (`valsartana-sacubitril` vs. `sacubitril-valsartana-sodica-hidratada`)** | Duplicidade de entrada CMED/RENAME em `active_ingredients` (`F-12`). | A 12C-A protege a prescrição contra falso negativo em ambos os registros via matching de radicais ativos (`sacubitril + valsartana`), sem alterar ou fundir registros reais do catálogo antes de decisão farmacêutica formal. |
+
+---
+
+## 5. Registro de Execução (Atualizado em `02/01/2027`)
+
+- **Status da Etapa 12C-A:** **IMPLEMENTAÇÃO TÉCNICA E VALIDAÇÃO DE SOFTWARE/BANCO CONCLUÍDAS** (relatório detalhado em [`STAGE_12C_A_IMPLEMENTATION_REPORT.md`](./STAGE_12C_A_IMPLEMENTATION_REPORT.md)).
+- **`F-14`:** corrigido em software (`interaction-matcher.ts`, `pharmacology-service.ts`, `PrescriptionBuilderClient.tsx`) e validado por testes unitários/UI (`203/203`) e PostgreSQL real (`ROLLBACK`).
+- **`F-17`:** cobertura técnica estrutural concluída para os `15` registros IECA (`7` individuais + `8` associações fixas), ambos os registros ARNI (`sacubitril-valsartana-sodica-hidratada` e `valsartana-sacubitril`), par `inter:furosemida:digoxina` vinculado (`audit_logs`) e regras de grupo/classe preservadas; todas as `12` interações permanecem em `draft` aguardando revisão clínica humana e publicação editorial.
+- **`F-07`:** todos os `7` `source_id` comprovadamente incorretos foram removidos (`source_id = NULL`) com `7` registros imutáveis em `audit_logs` e marcação explícita de pendência; reatribuição definitiva das fontes aguarda cadastro das fontes primárias ausentes e revisão clínica humana.

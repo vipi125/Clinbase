@@ -23,6 +23,10 @@ import {
   INTERACTION_SEVERITY_LABELS,
   THERAPEUTIC_GOAL_LABELS,
 } from "@/services/pharmacology/constants";
+import {
+  evaluatePrescriptionInteractions,
+  type InteractionRuleRecord,
+} from "@/services/pharmacology/interaction-matcher";
 import type {
   PharmacologyCatalogItem,
   PharmacologyCatalogSearchResult,
@@ -34,8 +38,12 @@ import type {
 
 export interface StructuredPrescriptionItem {
   readonly localId: string;
+  readonly activeIngredientId?: string | null;
   readonly ingredientSlug: string;
   readonly activeIngredientName: string;
+  readonly dcbName?: string | null;
+  readonly dcbCode?: string | null;
+  readonly isCombination?: boolean;
   readonly commercialName: string;
   readonly anvisaRegistration: string | null;
   readonly presentationRaw: string;
@@ -151,9 +159,24 @@ export function PrescriptionBuilderClient({
     readonly title: string;
     readonly source: string | null;
   } | null>(null);
-  const [knownPublishedInteractions, setKnownPublishedInteractions] = useState<
+  const [knownInteractionsBySlug, setKnownInteractionsBySlug] = useState<
     Record<string, readonly PharmacologyInteractionDetail[]>
   >({});
+
+  function registerDetailInteractions(detail: PharmacologyIngredientDetail) {
+    const interactions = detail.interactions ?? [];
+    if (interactions.length === 0) return;
+    const normalized = interactions.map((inter) => ({
+      ...inter,
+      activeIngredientAId: inter.activeIngredientAId ?? detail.id,
+      sourceIngredientSlug: inter.sourceIngredientSlug ?? detail.slug,
+      sourceIngredientName: inter.sourceIngredientName ?? detail.displayName,
+    }));
+    setKnownInteractionsBySlug((prev) => ({
+      ...prev,
+      [detail.slug]: normalized,
+    }));
+  }
 
   // Esquemas revisados disponiveis para sugestao controlada:
   // REGRA ABSOLUTA: somente monografia PUBLICADA + esquema 'clinically_reviewed' podem alimentar preenchimento automatico.
@@ -166,43 +189,24 @@ export function PrescriptionBuilderClient({
     );
   }, [selectedDetail]);
 
-  const detectedPublishedInteractions = useMemo(() => {
-    const out: {
-      readonly key: string;
-      readonly drugA: string;
-      readonly drugB: string;
-      readonly severity: string;
-      readonly effect: string;
-      readonly management: string;
-    }[] = [];
-    const seen = new Set<string>();
-    for (const item of items) {
-      const list = knownPublishedInteractions[item.ingredientSlug] ?? [];
+  // Etapa 12C-A (F-14 & F-17): Matcher estruturado em 3 niveis (ID -> equivalencia validada -> regra editorial de classe).
+  // Zero split(" ")[0], consulta bidirecional (A×B e B×A), sem duplicatas e bloqueio absoluto de regras draft como confirmadas.
+  const interactionEvaluation = useMemo(() => {
+    const allRules: InteractionRuleRecord[] = [];
+    const seenRuleIds = new Set<string>();
+    for (const list of Object.values(knownInteractionsBySlug)) {
       for (const inter of list) {
-        if (inter.editorialStatus !== "published") continue;
-        const target = items.find(
-          (other) =>
-            other.localId !== item.localId &&
-            inter.interactingSubstanceName
-              .toLowerCase()
-              .includes(other.activeIngredientName.toLowerCase().split(" ")[0] ?? ""),
-        );
-        if (!target) continue;
-        const k = [item.ingredientSlug, target.ingredientSlug, inter.id].sort().join("|");
-        if (seen.has(k)) continue;
-        seen.add(k);
-        out.push({
-          key: k,
-          drugA: item.activeIngredientName,
-          drugB: target.activeIngredientName,
-          severity: inter.severity,
-          effect: inter.clinicalEffect,
-          management: inter.management,
-        });
+        if (seenRuleIds.has(inter.id)) continue;
+        seenRuleIds.add(inter.id);
+        allRules.push(inter);
       }
     }
-    return out;
-  }, [items, knownPublishedInteractions]);
+    return evaluatePrescriptionInteractions(items, allRules);
+  }, [items, knownInteractionsBySlug]);
+
+  const detectedPublishedInteractions = interactionEvaluation.confirmedInteractions;
+  const unvalidatedCandidateInteractions =
+    interactionEvaluation.unvalidatedInteractions;
   const [prescriptionDate, setPrescriptionDate] = useState(() =>
     new Date().toISOString().slice(0, 10),
   );
@@ -228,6 +232,7 @@ export function PrescriptionBuilderClient({
         };
         if (data.status === "ok" && data.detail && active) {
           setSelectedDetail(data.detail);
+          registerDetailInteractions(data.detail);
           setSelectedProductId("");
           setRoute("");
         }
@@ -294,15 +299,7 @@ export function PrescriptionBuilderClient({
       };
       if (data.status === "ok" && data.detail) {
         setSelectedDetail(data.detail);
-        const pubInters = (data.detail.interactions ?? []).filter(
-          (i) => i.editorialStatus === "published",
-        );
-        if (pubInters.length > 0) {
-          setKnownPublishedInteractions((prev) => ({
-            ...prev,
-            [data.detail!.slug]: pubInters,
-          }));
-        }
+        registerDetailInteractions(data.detail);
         // Exige selecao explicita da apresentacao confirmada (nao seleciona por aproximacao)
         setSelectedProductId("");
         setAppliedScheme(null);
@@ -383,8 +380,12 @@ export function PrescriptionBuilderClient({
       localId:
         editingLocalId ??
         `rx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      activeIngredientId: selectedDetail.id,
       ingredientSlug: selectedDetail.slug,
       activeIngredientName: selectedDetail.displayName,
+      dcbName: selectedDetail.dcbName,
+      dcbCode: selectedDetail.dcbCode,
+      isCombination: selectedDetail.isCombination,
       commercialName: selectedProduct.commercialName,
       anvisaRegistration:
         selectedProduct.anvisaRegistration13 ??
@@ -422,6 +423,7 @@ export function PrescriptionBuilderClient({
     }
 
     // Limpa campos posologicos para o proximo item
+    setAppliedScheme(null);
     setDose("");
     setUnit("");
     setFrequency("");
@@ -474,6 +476,7 @@ export function PrescriptionBuilderClient({
           };
           if (data.status === "ok" && data.detail) {
             setSelectedDetail(data.detail);
+            registerDetailInteractions(data.detail);
             const matchProd = data.detail.products.find(
               (p) =>
                 p.commercialName === item.commercialName &&
@@ -485,6 +488,14 @@ export function PrescriptionBuilderClient({
       } finally {
         setLoadingDetail(false);
       }
+    } else {
+      registerDetailInteractions(selectedDetail);
+      const matchProd = selectedDetail.products.find(
+        (p) =>
+          p.commercialName === item.commercialName &&
+          p.presentationRaw === item.presentationRaw,
+      );
+      setSelectedProductId(matchProd?.id ?? "");
     }
   }
 
@@ -1086,13 +1097,18 @@ export function PrescriptionBuilderClient({
             )}
           </div>
 
-          {/* Checagem parcial de interacoes publicadas entre itens */}
+          {/* Checagem estruturada de interacoes publicadas entre itens (F-14 & F-17) */}
           {items.length >= 2 && (
-            <div className="space-y-2 border-l-2 border-amber-600 bg-amber-50/50 px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)] dark:border-amber-400 dark:bg-amber-950/20 print:hidden">
+            <div
+              role="region"
+              aria-label="Avaliação de interações medicamentosas da prescrição"
+              className="space-y-2 border-l-2 border-amber-600 bg-amber-50/50 px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)] dark:border-amber-400 dark:bg-amber-950/20 print:hidden"
+            >
               {detectedPublishedInteractions.length > 0 ? (
                 <>
                   <p className="font-semibold text-amber-950 dark:text-amber-100">
-                    Alertas de interação publicados detectados ({detectedPublishedInteractions.length})
+                    Alertas de interação clinicamente confirmados e publicados (
+                    {detectedPublishedInteractions.length})
                   </p>
                   <ul className="space-y-1.5">
                     {detectedPublishedInteractions.map((al) => (
@@ -1102,16 +1118,30 @@ export function PrescriptionBuilderClient({
                           {INTERACTION_SEVERITY_LABELS[al.severity] ?? al.severity}):
                         </strong>{" "}
                         {al.effect} <em>Conduta:</em> {al.management}
+                        {al.sourceCitation && (
+                          <span className="ml-1 text-[11px] text-[var(--color-text-muted)]">
+                            [Fonte: {al.sourceCitation}
+                            {al.sourceLocation ? ` · ${al.sourceLocation}` : ""}]
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
                 </>
+              ) : unvalidatedCandidateInteractions.length > 0 ? (
+                <p>
+                  <strong>
+                    Possível interação ainda não validada ({unvalidatedCandidateInteractions.length}):
+                  </strong>{" "}
+                  existe registro editorial em rascunho no painel para este par,
+                  mas ele <strong>não é apresentado como interação clinicamente confirmada</strong>{" "}
+                  enquanto não passar por revisão clínica humana e publicação.
+                  Realize conferência clínica completa.
+                </p>
               ) : (
                 <p>
-                  <strong>Cobertura parcial de interações:</strong> nenhuma
-                  interação publicada registrada para este par no catálogo atual.
-                  A ausência de alerta <strong>não certifica</strong> ausência de
-                  interação medicamentosa — realize conferência clínica completa.
+                  <strong>Cobertura parcial de interações:</strong>{" "}
+                  {interactionEvaluation.noRegisteredInteractionNotice}
                 </p>
               )}
             </div>

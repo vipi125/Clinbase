@@ -34,6 +34,22 @@ export {
   type ReconciliationBatchResult,
 } from "./ingestion-engine";
 export {
+  buildPharmacologicalComposition,
+  evaluatePrescriptionInteractions,
+  inferInteractionRuleStructure,
+  type DetectedPrescriptionInteraction,
+  type InteractionEvaluationStatus,
+  type InteractionMatchLevel,
+  type InteractionRuleRecord,
+  type InteractionRuleScope,
+  type PharmacologicalComposition,
+  type PharmacologicalCompositionInput,
+  type PharmacologicalInteractionClass,
+  type PrescriptionInteractionEvaluation,
+  type PrescriptionMatcherItem,
+} from "./interaction-matcher";
+
+export {
   assertConnectedDatabaseIdentity,
   assertSafePharmacologyIngestionEnv,
   decomposeSubstanceComponents,
