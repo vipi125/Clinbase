@@ -51,6 +51,9 @@ const eslintConfig = [
       "src/auth/internal/**/*.{ts,tsx}",
       "src/workers/scheduled-monitoring.ts",
       "scripts/pharmacology/ingest-official-br.ts",
+      "scripts/pharmacology/ingest-national-br.ts",
+      "scripts/pharmacology/seed-icfer-monographs.ts",
+      "scripts/clinical/update-five-chapters-stage10.ts",
       "tests/**/*.{ts,tsx}",
     ],
     rules: {

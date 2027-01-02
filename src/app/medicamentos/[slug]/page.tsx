@@ -14,12 +14,14 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { LibraryUnavailableState } from "@/components/library/LibraryUnavailableState";
+import { MonographSections } from "@/components/pharmacology/MonographSections";
 import { SUS_COMPONENT_LABELS } from "@/services/evidence/constants";
 import {
   classifyStripeDispensingGuidance,
   CLINICAL_REVIEW_STATUS_LABELS,
   formatCentsBrl,
   loadPharmacologyDetailForCurrentActor,
+  PHARMACOLOGY_IDENTITY_CLASSIFICATION_LABELS,
   PHARMACOLOGY_MATCH_CONFIDENCE_LABELS,
 } from "@/services/pharmacology";
 
@@ -122,7 +124,10 @@ export default async function MedicamentoDetailPage({
 
         <div className="space-y-1.5">
           <p className="font-mono text-[11px] font-semibold tracking-[0.12em] text-[var(--color-text-muted)] uppercase">
-            Princípio ativo (DCB / ANVISA)
+            {PHARMACOLOGY_IDENTITY_CLASSIFICATION_LABELS[
+              detail.identityClassification
+            ] ?? "Princípio ativo (ANVISA/CMED)"}
+            {detail.dcbCode ? ` · DCB ${detail.dcbCode}` : ""}
           </p>
           <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold tracking-[-0.02em] text-[var(--color-brand-primary)] sm:text-3xl">
             {detail.displayName}
@@ -213,7 +218,16 @@ export default async function MedicamentoDetailPage({
             <strong>Status de revisão:</strong>{" "}
             {CLINICAL_REVIEW_STATUS_LABELS[detail.clinicalReviewStatus] ??
               detail.clinicalReviewStatus}
-            . Confiança de reconciliação:{" "}
+            . Identidade:{" "}
+            <span className="font-medium text-[var(--color-text-primary)]">
+              {PHARMACOLOGY_IDENTITY_CLASSIFICATION_LABELS[
+                detail.identityClassification
+              ] ?? detail.identityClassification}
+            </span>
+            {detail.identitySourceVersion
+              ? ` (${detail.identitySourceVersion})`
+              : ""}
+            . Reconciliação:{" "}
             <span className="font-medium text-[var(--color-text-primary)]">
               {PHARMACOLOGY_MATCH_CONFIDENCE_LABELS[detail.matchConfidence] ??
                 detail.matchConfidence}
@@ -429,34 +443,22 @@ export default async function MedicamentoDetailPage({
         )}
       </section>
 
-      {/* 4. Informacoes posologicas, bula e revisao clinica */}
-      <section aria-labelledby="posology-heading" className="space-y-3">
-        <h2
-          id="posology-heading"
-          className="font-[family-name:var(--font-display)] text-lg font-semibold text-[var(--color-brand-primary)]"
-        >
-          Informações posológicas, interações e bula oficial
-        </h2>
-
-        {detail.hasPublishedClinicalMonograph && detail.dosages.length > 0 ? (
-          <div className="divide-y divide-[var(--color-border-subtle)] border-y border-[var(--color-border-subtle)]">
-            {detail.dosages.map((d) => (
-              <div key={d.id} className="space-y-1 py-3 text-xs">
-                <p className="font-semibold text-[var(--color-text-primary)]">
-                  {d.indicationContext} ({d.population})
-                </p>
-                <p className="tabular-clinical text-[var(--color-text-secondary)]">
-                  Via: {d.route} · Frequência: {d.frequency}
-                  {d.dosePerAdministration ? ` · Dose: ${d.dosePerAdministration}` : ""}
-                  {d.maxDose ? ` · Máx.: ${d.maxDose}` : ""}
-                </p>
-                {d.notes && (
-                  <p className="text-[var(--color-text-muted)]">{d.notes}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
+      {/* 4. Monografia clinica, esquemas posologicos, interacoes e bula oficial */}
+      {detail.monograph ? (
+        <MonographSections
+          monograph={detail.monograph}
+          dosages={detail.dosages}
+          interactions={detail.interactions}
+          susAccess={detail.susAccess}
+        />
+      ) : (
+        <section aria-labelledby="posology-heading" className="space-y-3">
+          <h2
+            id="posology-heading"
+            className="font-[family-name:var(--font-display)] text-lg font-semibold text-[var(--color-brand-primary)]"
+          >
+            Informações posológicas, interações e bula oficial
+          </h2>
           <div className="flex items-start gap-2.5 border-l-2 border-amber-600 bg-amber-50/50 px-4 py-3 text-xs leading-relaxed text-[var(--color-text-secondary)] dark:border-amber-400 dark:bg-amber-950/20">
             <AlertTriangle
               className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
@@ -470,7 +472,8 @@ export default async function MedicamentoDetailPage({
               <p>
                 Por política de segurança clínica, a CLINBASE{" "}
                 <strong>não infere nem gera doses automaticamente</strong> a
-                partir de concentração ou apresentação regulatória. Para
+                partir de concentração ou apresentação regulatória, nem expõe
+                monografias em rascunho antes da validação clínica humana. Para
                 posologia detalhada, contraindicações e interações, consulte a
                 bula oficial aprovada pela ANVISA ou diretriz clínica vigente.
               </p>
@@ -489,8 +492,8 @@ export default async function MedicamentoDetailPage({
               </p>
             </div>
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       {/* 5. Capitulos clinicos relacionados (somente publicados e visiveis pelo RLS) */}
       {detail.relatedChapters.length > 0 && (

@@ -14,6 +14,7 @@ import { SUS_COMPONENT_LABELS } from "@/services/evidence/constants";
 import {
   CLINICAL_REVIEW_STATUS_LABELS,
   formatCentsBrl,
+  PHARMACOLOGY_IDENTITY_CLASSIFICATION_LABELS,
 } from "@/services/pharmacology/constants";
 import type {
   PharmacologyCatalogItem,
@@ -189,7 +190,15 @@ export function PharmacologyCatalogClient({
                       {item.displayName}
                     </Link>
                     <span className="font-mono text-[11px] text-[var(--color-text-muted)]">
-                      Princípio ativo (DCB/ANVISA)
+                      {item.identityClassification === "official_dcb_confirmed"
+                        ? "DCB oficial confirmada"
+                        : item.identityClassification === "official_rename_name"
+                          ? "Denominação RENAME 2024"
+                          : item.identityClassification === "official_anvisa_name"
+                            ? "Registro ANVISA/CMED"
+                            : PHARMACOLOGY_IDENTITY_CLASSIFICATION_LABELS[
+                                item.identityClassification
+                              ] ?? "Registro oficial"}
                     </span>
                     {item.isHighRiskMedication && (
                       <span className="inline-flex items-center gap-1 rounded border border-amber-600/40 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 dark:border-amber-400/40 dark:bg-amber-950/30 dark:text-amber-200">

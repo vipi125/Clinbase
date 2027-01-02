@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import {
   AuthConfigurationError,
   AuthDatabaseUnavailableError,
@@ -13,18 +13,23 @@ import {
 import {
   diseases,
   medicationDosages,
+  medicationInteractions,
   medications,
+  medicationSusStatus,
   specialties,
 } from "@/db/schema/clinical";
 import {
   activeIngredients,
   anvisaRegulatoryProducts,
   diseaseActiveIngredientLinks,
+  pharmacologyIngestionRuns,
+  type PharmacologyIngestionDiffSummary,
   type PharmacologySourceProvenance,
 } from "@/db/schema/pharmacology";
 import { renameEntries } from "@/db/schema/scientific";
 import { tryResolveCloudflareAppEnv } from "@/services/library/library-service";
-import { normalizePharmaText } from "./ingestion-engine";
+import { searchPharmacologyCatalog } from "./catalog-search";
+import { isPharmacologyDbUnavailable } from "./pharmacology-errors";
 
 export interface PharmacologyCatalogItem {
   readonly id: string;
@@ -36,6 +41,7 @@ export interface PharmacologyCatalogItem {
   readonly isHighRiskMedication: boolean;
   readonly highRiskCategory: string | null;
   readonly matchConfidence: string;
+  readonly identityClassification: string;
   readonly clinicalReviewStatus: string;
   readonly presentationsCount: number;
   readonly sampleCommercialNames: readonly string[];
@@ -124,19 +130,93 @@ export interface PharmacologyRelatedChapterDetail {
 
 export interface PharmacologyDosageDetail {
   readonly id: string;
+  readonly schemeTitle: string | null;
   readonly population: string;
   readonly indicationContext: string;
+  readonly therapeuticGoal: string;
+  readonly severityContext: string | null;
+  readonly careSetting: string | null;
   readonly route: string;
+  readonly startingDose: string | null;
+  readonly maintenanceDose: string | null;
+  readonly targetDose: string | null;
+  readonly loadingDose: string | null;
   readonly dosePerAdministration: string | null;
   readonly dailyDose: string | null;
   readonly weightBasedDose: string | null;
   readonly maxDose: string | null;
   readonly doseUnit: string | null;
   readonly frequency: string;
+  readonly doseInterval: string | null;
   readonly duration: string | null;
+  readonly titrationSchedule: string | null;
+  readonly specialPopulationNotes: string | null;
+  readonly renalAdjustmentNote: string | null;
+  readonly hepaticAdjustmentNote: string | null;
+  readonly brazilianAlignmentNote: string | null;
   readonly notes: string | null;
+  readonly sourceId: string | null;
   readonly sourceLocation: string | null;
   readonly clinicalReviewStatus: string;
+}
+
+export interface PharmacologyMonographDetail {
+  readonly id: string;
+  readonly workflowStage: string;
+  readonly editorialStatus: string;
+  readonly pharmacologicalClass: string;
+  readonly mechanismOfAction: string | null;
+  readonly indications: string | null;
+  readonly renalAdjustment: string | null;
+  readonly hepaticAdjustment: string | null;
+  readonly contraindications: string | null;
+  readonly adverseReactions: string | null;
+  readonly pregnancyLactation: string | null;
+  readonly pediatricUse: string | null;
+  readonly geriatricUse: string | null;
+  readonly specialPrecautions: string | null;
+  readonly specialSituations: string | null;
+  readonly monitoring: string | null;
+  readonly brazilianDivergenceSummary: string | null;
+  readonly references: readonly {
+    readonly citation: string;
+    readonly location?: string | null;
+    readonly url?: string | null;
+    readonly scope?: string;
+  }[];
+}
+
+export interface PharmacologySusAccessDetail {
+  readonly id: string;
+  readonly accessComponent: string;
+  readonly requiresPcdt: boolean;
+  readonly pcdtReferenceName: string | null;
+  readonly pcdtVersion: string | null;
+  readonly pcdtUrl: string | null;
+  readonly renameEdition: string | null;
+  readonly coveredIndication: string | null;
+  readonly accessCriteria: string | null;
+  readonly dispensingResponsibility: string | null;
+  readonly requiredDocuments: readonly string[];
+  readonly restrictionsNote: string | null;
+  readonly effectivePeriod: string | null;
+  readonly sourceCitation: string | null;
+  readonly localVariationWarning: string | null;
+  readonly verificationStatus: string;
+}
+
+export interface PharmacologyInteractionDetail {
+  readonly id: string;
+  readonly interactingSubstanceName: string;
+  readonly severity: string;
+  readonly evidenceLevel: string;
+  readonly mechanism: string | null;
+  readonly clinicalEffect: string;
+  readonly management: string;
+  readonly populationContext: string | null;
+  readonly sourceCitation: string | null;
+  readonly sourceLocation: string | null;
+  readonly editorialStatus: string;
 }
 
 export interface PharmacologyIngredientDetail {
@@ -151,12 +231,17 @@ export interface PharmacologyIngredientDetail {
   readonly isHighRiskMedication: boolean;
   readonly highRiskCategory: string | null;
   readonly matchConfidence: string;
+  readonly identityClassification: string;
+  readonly identitySourceVersion: string | null;
   readonly clinicalReviewStatus: string;
   readonly sourceProvenance: PharmacologySourceProvenance | null;
   readonly hasPublishedClinicalMonograph: boolean;
+  readonly monograph: PharmacologyMonographDetail | null;
   readonly products: readonly PharmacologyProductDetail[];
   readonly renameEntries: readonly PharmacologyRenameDetail[];
   readonly dosages: readonly PharmacologyDosageDetail[];
+  readonly susAccess: readonly PharmacologySusAccessDetail[];
+  readonly interactions: readonly PharmacologyInteractionDetail[];
   readonly relatedChapters: readonly PharmacologyRelatedChapterDetail[];
   readonly bularioAccessNote: string;
 }
@@ -192,14 +277,7 @@ const BULARIO_OFFICIAL_ACCESS_NOTE =
   "A API do Bulário Eletrônico da ANVISA (consultas.anvisa.gov.br/api/consulta/bulario) responde com restrição automatizada (HTTP 403). A CLINBASE não contorna mecanismos de proteção; portanto, textos integrais de bula não foram extraídos automaticamente. Consulte a bula oficial diretamente no portal da ANVISA antes de prescrever.";
 
 function isDbUnavailable(error: unknown): boolean {
-  if (isDatabaseConnectivityError(error)) return true;
-  if (
-    error instanceof Error &&
-    /Missing Hyperdrive binding \(HYPERDRIVE\)/i.test(error.message)
-  ) {
-    return true;
-  }
-  return false;
+  return isPharmacologyDbUnavailable(error);
 }
 
 async function resolveSafeActorForPharmacology(): Promise<VerifiedActorContext> {
@@ -216,280 +294,8 @@ async function resolveSafeActorForPharmacology(): Promise<VerifiedActorContext> 
     throw error;
   }
 }
+export { searchPharmacologyCatalog } from "./catalog-search";
 
-/**
- * Pesquisa no catalogo farmacologico brasileiro (principios ativos, nomes comerciais confirmados,
- * apresentacoes, concentracoes, formas, registro ANVISA e RENAME 2024) sob FORCE RLS.
- * Somente vinculos confirmados (`official_id_confirmed` / `strong_documentary_match`) sao expostos.
- */
-export async function searchPharmacologyCatalog(
-  actor: VerifiedActorContext,
-  filters: PharmacologySearchFilters = {},
-  options: RuntimeConnectionOptions = {},
-): Promise<PharmacologyCatalogSearchResult> {
-  const runtimeEnv = options.env ?? (await tryResolveCloudflareAppEnv());
-  const normQuery = normalizePharmaText(filters.query ?? "");
-  const limit = Math.min(Math.max(filters.limit ?? 30, 1), 100);
-
-  try {
-    return await withActorTransaction(
-      actor,
-      async (tx) => {
-        const ingRows = await tx
-          .select()
-          .from(activeIngredients)
-          .where(
-            and(
-              eq(activeIngredients.isActive, true),
-              inArray(activeIngredients.matchConfidence, [
-                "official_id_confirmed",
-                "strong_documentary_match",
-              ]),
-            ),
-          )
-          .orderBy(asc(activeIngredients.displayName));
-
-        const prodRows = await tx
-          .select()
-          .from(anvisaRegulatoryProducts)
-          .where(
-            and(
-              eq(anvisaRegulatoryProducts.isActive, true),
-              inArray(anvisaRegulatoryProducts.matchConfidence, [
-                "official_id_confirmed",
-                "strong_documentary_match",
-              ]),
-            ),
-          )
-          .orderBy(asc(anvisaRegulatoryProducts.commercialName));
-
-        const renameRows = await tx
-          .select({
-            id: renameEntries.id,
-            activeIngredientId: renameEntries.activeIngredientId,
-            activeIngredient: renameEntries.activeIngredient,
-            financingComponent: renameEntries.financingComponent,
-            presentation: renameEntries.presentation,
-          })
-          .from(renameEntries)
-          .where(eq(renameEntries.verificationStatus, "verified"));
-
-        const linkRows = await tx
-          .select({
-            activeIngredientId: diseaseActiveIngredientLinks.activeIngredientId,
-            diseaseId: diseaseActiveIngredientLinks.diseaseId,
-          })
-          .from(diseaseActiveIngredientLinks)
-          .innerJoin(diseases, eq(diseaseActiveIngredientLinks.diseaseId, diseases.id))
-          .where(
-            and(
-              eq(diseases.editorialStatus, "published"),
-              isNotNull(diseases.publishedVersionId),
-              eq(diseases.isDemoPlaceholder, false),
-            ),
-          );
-
-        const prodsByIng = new Map<string, (typeof prodRows)[number][]>();
-        for (const p of prodRows) {
-          const list = prodsByIng.get(p.activeIngredientId) ?? [];
-          list.push(p);
-          prodsByIng.set(p.activeIngredientId, list);
-        }
-
-        const renameByIng = new Map<string, { comps: Set<string>; count: number }>();
-        for (const r of renameRows) {
-          if (!r.activeIngredientId) continue;
-          const entry = renameByIng.get(r.activeIngredientId) ?? {
-            comps: new Set<string>(),
-            count: 0,
-          };
-          entry.comps.add(r.financingComponent);
-          entry.count += 1;
-          renameByIng.set(r.activeIngredientId, entry);
-        }
-
-        const chaptersByIng = new Map<string, Set<string>>();
-        for (const lk of linkRows) {
-          const set = chaptersByIng.get(lk.activeIngredientId) ?? new Set<string>();
-          set.add(lk.diseaseId);
-          chaptersByIng.set(lk.activeIngredientId, set);
-        }
-
-        const ranked: Array<PharmacologyCatalogItem & { rank: number }> = [];
-
-        for (const ing of ingRows) {
-          const ingProds = prodsByIng.get(ing.id) ?? [];
-          const ingRename = renameByIng.get(ing.id);
-          const renameComps = ingRename ? Array.from(ingRename.comps) : [];
-          const renameCount = ingRename?.count ?? 0;
-
-          if (filters.susOnly && renameCount === 0) continue;
-          if (filters.susComponent && !renameComps.includes(filters.susComponent)) {
-            continue;
-          }
-          if (filters.highRiskOnly && !ing.isHighRiskMedication) continue;
-
-          const commercialSet = new Set<string>();
-          const concSet = new Set<string>();
-          const formSet = new Set<string>();
-          const stripeSet = new Set<string>();
-          let hospAny = false;
-          let minPmc18: number | null = null;
-          let maxPmc18: number | null = null;
-          let matchedPresentationHighlight: string | null = null;
-
-          let bestRank = normQuery ? 0 : 50;
-
-          if (normQuery) {
-            if (ing.normalizedName === normQuery) {
-              bestRank = 100;
-            } else if (ing.normalizedName.startsWith(normQuery)) {
-              bestRank = 92;
-            } else if (ing.normalizedName.includes(normQuery)) {
-              bestRank = 85;
-            } else if (
-              ing.synonyms.some((s) => normalizePharmaText(s).includes(normQuery))
-            ) {
-              bestRank = 82;
-            } else if (
-              ing.therapeuticClasses.some((c) =>
-                normalizePharmaText(c).includes(normQuery),
-              )
-            ) {
-              bestRank = 65;
-            }
-          }
-
-          for (const p of ingProds) {
-            commercialSet.add(p.commercialName);
-            if (p.concentrationText) concSet.add(p.concentrationText);
-            if (p.pharmaceuticalForm) formSet.add(p.pharmaceuticalForm);
-            if (p.stripeClassification) stripeSet.add(p.stripeClassification);
-            if (p.hospitalRestricted) hospAny = true;
-            if (typeof p.pmc18Cents === "number") {
-              minPmc18 = minPmc18 === null ? p.pmc18Cents : Math.min(minPmc18, p.pmc18Cents);
-              maxPmc18 = maxPmc18 === null ? p.pmc18Cents : Math.max(maxPmc18, p.pmc18Cents);
-            }
-
-            if (normQuery) {
-              const normComm = normalizePharmaText(p.commercialName);
-              const normPres = normalizePharmaText(p.presentationRaw);
-              const normForm = normalizePharmaText(p.pharmaceuticalForm ?? "");
-              const normReg = `${p.anvisaRegistration9 ?? ""} ${p.anvisaRegistration13 ?? ""} ${p.ean1 ?? ""}`;
-
-              if (normComm === normQuery) {
-                if (bestRank < 95) bestRank = 95;
-                matchedPresentationHighlight = `${p.commercialName} — ${p.presentationRaw}`;
-              } else if (normComm.includes(normQuery)) {
-                if (bestRank < 84) bestRank = 84;
-                if (!matchedPresentationHighlight) {
-                  matchedPresentationHighlight = `${p.commercialName} — ${p.presentationRaw}`;
-                }
-              } else if (
-                normReg.includes(normQuery.replace(/\D/g, "")) &&
-                normQuery.replace(/\D/g, "").length >= 6
-              ) {
-                if (bestRank < 96) bestRank = 96;
-                matchedPresentationHighlight = `Registro ANVISA ${p.anvisaRegistration13 ?? p.anvisaRegistration9} · ${p.commercialName}`;
-              } else if (normPres.includes(normQuery) || normForm.includes(normQuery)) {
-                if (bestRank < 72) bestRank = 72;
-                if (!matchedPresentationHighlight) {
-                  matchedPresentationHighlight = `${p.commercialName} — ${p.presentationRaw}`;
-                }
-              }
-            }
-          }
-
-          if (normQuery && bestRank === 0) continue;
-
-          // Leve bonus de ordenacao para principios ativos com RENAME ou capitulo publicado
-          const chapterCount = chaptersByIng.get(ing.id)?.size ?? 0;
-          if (!normQuery) {
-            bestRank += chapterCount * 15 + (renameCount > 0 ? 10 : 0);
-          }
-
-          ranked.push({
-            id: ing.id,
-            slug: ing.slug,
-            displayName: ing.displayName,
-            dcbName: ing.dcbName,
-            therapeuticClasses: ing.therapeuticClasses,
-            isCombination: ing.isCombination,
-            isHighRiskMedication: ing.isHighRiskMedication,
-            highRiskCategory: ing.highRiskCategory,
-            matchConfidence: ing.matchConfidence,
-            clinicalReviewStatus: ing.clinicalReviewStatus,
-            presentationsCount: ingProds.length,
-            sampleCommercialNames: Array.from(commercialSet).slice(0, 6),
-            sampleConcentrations: Array.from(concSet).slice(0, 5),
-            sampleForms: Array.from(formSet).slice(0, 4),
-            sampleStripes: Array.from(stripeSet).slice(0, 3),
-            hospitalRestrictedAny: hospAny,
-            renameComponents: renameComps,
-            renameEntriesCount: renameCount,
-            cmedPmc18MinCents: minPmc18,
-            cmedPmc18MaxCents: maxPmc18,
-            linkedPublishedChaptersCount: chapterCount,
-            matchedPresentationHighlight,
-            rank: bestRank,
-          });
-        }
-
-        const items = ranked
-          .sort((a, b) => b.rank - a.rank || a.displayName.localeCompare(b.displayName, "pt-BR"))
-          .slice(0, limit)
-          .map((item) => ({
-            id: item.id,
-            slug: item.slug,
-            displayName: item.displayName,
-            dcbName: item.dcbName,
-            therapeuticClasses: item.therapeuticClasses,
-            isCombination: item.isCombination,
-            isHighRiskMedication: item.isHighRiskMedication,
-            highRiskCategory: item.highRiskCategory,
-            matchConfidence: item.matchConfidence,
-            clinicalReviewStatus: item.clinicalReviewStatus,
-            presentationsCount: item.presentationsCount,
-            sampleCommercialNames: item.sampleCommercialNames,
-            sampleConcentrations: item.sampleConcentrations,
-            sampleForms: item.sampleForms,
-            sampleStripes: item.sampleStripes,
-            hospitalRestrictedAny: item.hospitalRestrictedAny,
-            renameComponents: item.renameComponents,
-            renameEntriesCount: item.renameEntriesCount,
-            cmedPmc18MinCents: item.cmedPmc18MinCents,
-            cmedPmc18MaxCents: item.cmedPmc18MaxCents,
-            linkedPublishedChaptersCount: item.linkedPublishedChaptersCount,
-            matchedPresentationHighlight: item.matchedPresentationHighlight,
-          }));
-
-        return {
-          status: "ok" as const,
-          totalActiveIngredients: ingRows.length,
-          totalRegulatoryProducts: prodRows.length,
-          totalRenameEntries: renameRows.length,
-          items,
-        };
-      },
-      {
-        env: runtimeEnv,
-        localFallbackUrl: options.localFallbackUrl,
-        clientFactory: options.clientFactory,
-      },
-    );
-  } catch (error) {
-    if (isDbUnavailable(error)) {
-      return {
-        status: "unavailable",
-        totalActiveIngredients: 0,
-        totalRegulatoryProducts: 0,
-        totalRenameEntries: 0,
-        items: [],
-      };
-    }
-    throw error;
-  }
-}
 
 export async function loadPharmacologyCatalogForCurrentActor(
   filters: PharmacologySearchFilters = {},
@@ -541,6 +347,10 @@ export async function getPharmacologyDetailBySlug(
                 "official_id_confirmed",
                 "strong_documentary_match",
               ]),
+              inArray(anvisaRegulatoryProducts.quarantineStatus, [
+                "none",
+                "resolved_confirmed",
+              ]),
             ),
           )
           .orderBy(asc(anvisaRegulatoryProducts.commercialName), asc(anvisaRegulatoryProducts.presentationRaw));
@@ -556,52 +366,140 @@ export async function getPharmacologyDetailBySlug(
           )
           .orderBy(asc(renameEntries.financingComponent), asc(renameEntries.concentration));
 
-        // Somente expoe posologias de ficha clinica PUBLICADA (nunca rascunho!)
+        // Monografia/esquemas: RLS decide a visibilidade (anon/reader somente publicados; editorial vê drafts).
+        // Defesa em profundidade: para leitores públicos exige-se status publicado também no código.
+        const isEditorialViewer =
+          actor.role === "editor" ||
+          actor.role === "clinical_reviewer" ||
+          actor.role === "admin";
         let hasPublishedClinicalMonograph = false;
         let dosageRows: PharmacologyDosageDetail[] = [];
+        let monograph: PharmacologyMonographDetail | null = null;
+        let interactionRows: PharmacologyInteractionDetail[] = [];
 
-        if (ing.medicationId) {
-          const medRows = await tx
-            .select({
-              id: medications.id,
-              editorialStatus: medications.editorialStatus,
-              publishedVersionId: medications.publishedVersionId,
-            })
-            .from(medications)
-            .where(
-              and(
-                eq(medications.id, ing.medicationId),
-                eq(medications.editorialStatus, "published"),
-                isNotNull(medications.publishedVersionId),
-                eq(medications.isDemoPlaceholder, false),
-              ),
-            )
-            .limit(1);
+        const medCondition = ing.medicationId
+          ? eq(medications.id, ing.medicationId)
+          : eq(medications.activeIngredientId, ing.id);
+        const [medRow] = await tx
+          .select()
+          .from(medications)
+          .where(
+            and(
+              medCondition,
+              eq(medications.isDemoPlaceholder, false),
+              ...(isEditorialViewer
+                ? []
+                : [
+                    eq(medications.editorialStatus, "published"),
+                    isNotNull(medications.publishedVersionId),
+                  ]),
+            ),
+          )
+          .limit(1);
 
-          if (medRows[0]) {
-            hasPublishedClinicalMonograph = true;
-            const rawDosages = await tx
-              .select()
-              .from(medicationDosages)
-              .where(eq(medicationDosages.medicationId, medRows[0].id));
-            dosageRows = rawDosages.map((d) => ({
-              id: d.id,
-              population: d.population,
-              indicationContext: d.indicationContext,
-              route: d.route,
-              dosePerAdministration: d.dosePerAdministration,
-              dailyDose: d.dailyDose,
-              weightBasedDose: d.weightBasedDose,
-              maxDose: d.maxDose,
-              doseUnit: d.doseUnit,
-              frequency: d.frequency,
-              duration: d.duration,
-              notes: d.notes,
-              sourceLocation: d.sourceLocation ?? null,
-              clinicalReviewStatus: d.clinicalReviewStatus,
-            }));
-          }
+        if (medRow) {
+          hasPublishedClinicalMonograph =
+            medRow.editorialStatus === "published" &&
+            medRow.publishedVersionId !== null;
+          monograph = {
+            id: medRow.id,
+            workflowStage: medRow.monographWorkflowStage,
+            editorialStatus: medRow.editorialStatus,
+            pharmacologicalClass: medRow.pharmacologicalClass,
+            mechanismOfAction: medRow.mechanismOfAction,
+            indications: medRow.indications,
+            renalAdjustment: medRow.renalAdjustment,
+            hepaticAdjustment: medRow.hepaticAdjustment,
+            contraindications: medRow.contraindications,
+            adverseReactions: medRow.adverseReactions,
+            pregnancyLactation: medRow.pregnancyLactation,
+            pediatricUse: medRow.pediatricUse,
+            geriatricUse: medRow.geriatricUse,
+            specialPrecautions: medRow.specialPrecautions,
+            specialSituations: medRow.specialSituations,
+            monitoring: medRow.monitoring,
+            brazilianDivergenceSummary: medRow.brazilianDivergenceSummary,
+            references: medRow.clinicalReferences ?? [],
+          };
+
+          const rawDosages = await tx
+            .select()
+            .from(medicationDosages)
+            .where(eq(medicationDosages.medicationId, medRow.id))
+            .orderBy(asc(medicationDosages.sortOrder));
+          dosageRows = rawDosages.map((d) => ({
+            id: d.id,
+            schemeTitle: d.schemeTitle,
+            population: d.population,
+            indicationContext: d.indicationContext,
+            therapeuticGoal: d.therapeuticGoal,
+            severityContext: d.severityContext,
+            careSetting: d.careSetting,
+            route: d.route,
+            startingDose: d.startingDose,
+            maintenanceDose: d.maintenanceDose,
+            targetDose: d.targetDose,
+            loadingDose: d.loadingDose,
+            dosePerAdministration: d.dosePerAdministration,
+            dailyDose: d.dailyDose,
+            weightBasedDose: d.weightBasedDose,
+            maxDose: d.maxDose,
+            doseUnit: d.doseUnit,
+            frequency: d.frequency,
+            doseInterval: d.doseInterval,
+            duration: d.duration,
+            titrationSchedule: d.titrationSchedule,
+            specialPopulationNotes: d.specialPopulationNotes,
+            renalAdjustmentNote: d.renalAdjustmentNote,
+            hepaticAdjustmentNote: d.hepaticAdjustmentNote,
+            brazilianAlignmentNote: d.brazilianAlignmentNote,
+            notes: d.notes,
+            sourceId: d.sourceId ?? null,
+            sourceLocation: d.sourceLocation ?? null,
+            clinicalReviewStatus: d.clinicalReviewStatus,
+          }));
+
+          const rawInteractions = await tx
+            .select()
+            .from(medicationInteractions)
+            .where(eq(medicationInteractions.medicationAId, medRow.id));
+          interactionRows = rawInteractions.map((i) => ({
+            id: i.id,
+            interactingSubstanceName: i.interactingSubstanceName,
+            severity: i.severity,
+            evidenceLevel: i.evidenceLevel,
+            mechanism: i.mechanism,
+            clinicalEffect: i.clinicalEffect,
+            management: i.management,
+            populationContext: i.populationContext,
+            sourceCitation: i.sourceCitation,
+            sourceLocation: i.sourceLocation,
+            editorialStatus: i.editorialStatus,
+          }));
         }
+
+        const susRows = await tx
+          .select()
+          .from(medicationSusStatus)
+          .where(eq(medicationSusStatus.activeIngredientId, ing.id));
+        const susAccess: PharmacologySusAccessDetail[] = susRows.map((s) => ({
+          id: s.id,
+          accessComponent: s.accessComponent,
+          requiresPcdt: s.requiresPcdt,
+          pcdtReferenceName: s.pcdtReferenceName,
+          pcdtVersion: s.pcdtVersion,
+          pcdtUrl: s.pcdtUrl,
+          renameEdition: s.renameEdition,
+          coveredIndication: s.coveredIndication,
+          accessCriteria: s.accessCriteria,
+          dispensingResponsibility: s.dispensingResponsibility,
+          requiredDocuments: s.requiredDocuments,
+          restrictionsNote: s.restrictionsNote,
+          effectivePeriod: s.effectivePeriod,
+          sourceCitation: s.sourceCitation,
+          localVariationWarning: s.localVariationWarning,
+          verificationStatus: s.verificationStatus,
+        }));
 
         // Capitulos clinicos relacionados: ESTRITAMENTE publicados (defesa em profundidade alem do RLS)
         const chapterConditions = [
@@ -646,9 +544,12 @@ export async function getPharmacologyDetailBySlug(
             isHighRiskMedication: ing.isHighRiskMedication,
             highRiskCategory: ing.highRiskCategory,
             matchConfidence: ing.matchConfidence,
+            identityClassification: ing.identityClassification,
+            identitySourceVersion: ing.identitySourceVersion,
             clinicalReviewStatus: ing.clinicalReviewStatus,
             sourceProvenance: ing.sourceProvenance ?? null,
             hasPublishedClinicalMonograph,
+            monograph,
             products: prodRows.map((p) => ({
               id: p.id,
               commercialName: p.commercialName,
@@ -702,6 +603,8 @@ export async function getPharmacologyDetailBySlug(
               };
             }),
             dosages: dosageRows,
+            susAccess,
+            interactions: interactionRows,
             relatedChapters: relatedChapterRows,
             bularioAccessNote: BULARIO_OFFICIAL_ACCESS_NOTE,
           },
@@ -730,6 +633,123 @@ export async function loadPharmacologyDetailForCurrentActor(
  * Carrega os principios ativos vinculados explicitamente a um capitulo clinico publicado
  * para exibicao integrada na pagina de leitura (`/biblioteca/[slug]/[diseaseSlug]`).
  */
+export interface QuarantineProductAuditItem {
+  readonly id: string;
+  readonly dedupKey: string;
+  readonly commercialName: string;
+  readonly holderName: string;
+  readonly anvisaRegistration9: string | null;
+  readonly ggremCode: string | null;
+  readonly presentationRaw: string;
+  readonly ingredientDisplayName: string;
+  readonly quarantineStatus: string;
+  readonly quarantineReason: string | null;
+  readonly quarantinedAt: string | null;
+}
+
+export interface IngestionRunAuditItem {
+  readonly id: string;
+  readonly sourceKey: string;
+  readonly sourceName: string;
+  readonly competenceLabel: string | null;
+  readonly status: string;
+  readonly rowsRead: number;
+  readonly rowsNormalized: number;
+  readonly confirmedCount: number;
+  readonly conflictingCount: number;
+  readonly rejectedCount: number;
+  readonly diffSummary: PharmacologyIngestionDiffSummary | null;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+}
+
+export interface PharmacologyQuarantineOverview {
+  readonly totalQuarantined: number;
+  readonly sampleItems: readonly QuarantineProductAuditItem[];
+  readonly recentRuns: readonly IngestionRunAuditItem[];
+}
+
+/**
+ * Carrega painel administrativo de auditoria da quarentena farmacologica e execucoes de ingestao
+ * sob FORCE RLS (somente perfis editoriais: editor, clinical_reviewer, admin).
+ */
+export async function loadPharmacologyQuarantineOverview(
+  actor: VerifiedActorContext,
+  limit = 25,
+  options: RuntimeConnectionOptions = {},
+): Promise<PharmacologyQuarantineOverview> {
+  const runtimeEnv = options.env ?? (await tryResolveCloudflareAppEnv());
+  try {
+    return await withActorTransaction(
+      actor,
+      async (tx) => {
+        const allQ = await tx
+          .select({
+            id: anvisaRegulatoryProducts.id,
+            dedupKey: anvisaRegulatoryProducts.dedupKey,
+            commercialName: anvisaRegulatoryProducts.commercialName,
+            holderName: anvisaRegulatoryProducts.holderName,
+            anvisaRegistration9: anvisaRegulatoryProducts.anvisaRegistration9,
+            ggremCode: anvisaRegulatoryProducts.ggremCode,
+            presentationRaw: anvisaRegulatoryProducts.presentationRaw,
+            quarantineStatus: anvisaRegulatoryProducts.quarantineStatus,
+            quarantineReason: anvisaRegulatoryProducts.quarantineReason,
+            quarantinedAt: anvisaRegulatoryProducts.quarantinedAt,
+            ingredientDisplayName: activeIngredients.displayName,
+          })
+          .from(anvisaRegulatoryProducts)
+          .innerJoin(
+            activeIngredients,
+            eq(anvisaRegulatoryProducts.activeIngredientId, activeIngredients.id),
+          )
+          .where(eq(anvisaRegulatoryProducts.quarantineStatus, "quarantined"))
+          .orderBy(asc(anvisaRegulatoryProducts.anvisaRegistration9), asc(anvisaRegulatoryProducts.commercialName));
+
+        const runs = await tx
+          .select()
+          .from(pharmacologyIngestionRuns)
+          .orderBy(desc(pharmacologyIngestionRuns.startedAt))
+          .limit(8);
+
+        return {
+          totalQuarantined: allQ.length,
+          sampleItems: allQ.slice(0, limit).map((r) => ({
+            id: r.id,
+            dedupKey: r.dedupKey,
+            commercialName: r.commercialName,
+            holderName: r.holderName,
+            anvisaRegistration9: r.anvisaRegistration9,
+            ggremCode: r.ggremCode,
+            presentationRaw: r.presentationRaw,
+            ingredientDisplayName: r.ingredientDisplayName,
+            quarantineStatus: r.quarantineStatus,
+            quarantineReason: r.quarantineReason,
+            quarantinedAt: r.quarantinedAt ? r.quarantinedAt.toISOString() : null,
+          })),
+          recentRuns: runs.map((r) => ({
+            id: r.id,
+            sourceKey: r.sourceKey,
+            sourceName: r.sourceName,
+            competenceLabel: r.competenceLabel,
+            status: r.status,
+            rowsRead: r.rowsRead,
+            rowsNormalized: r.rowsNormalized,
+            confirmedCount: r.confirmedCount,
+            conflictingCount: r.conflictingCount,
+            rejectedCount: r.rejectedCount,
+            diffSummary: r.diffSummary ?? null,
+            startedAt: r.startedAt.toISOString(),
+            finishedAt: r.finishedAt ? r.finishedAt.toISOString() : null,
+          })),
+        };
+      },
+      { env: runtimeEnv, localFallbackUrl: options.localFallbackUrl },
+    );
+  } catch {
+    return { totalQuarantined: 0, sampleItems: [], recentRuns: [] };
+  }
+}
+
 export async function loadLinkedMedicationsForPublishedChapter(
   diseaseId: string,
 ): Promise<readonly ChapterLinkedMedicationItem[]> {

@@ -19,11 +19,16 @@ import {
 import { SUS_COMPONENT_LABELS } from "@/services/evidence/constants";
 import {
   classifyStripeDispensingGuidance,
+  DOSAGE_POPULATION_LABELS,
+  INTERACTION_SEVERITY_LABELS,
+  THERAPEUTIC_GOAL_LABELS,
 } from "@/services/pharmacology/constants";
 import type {
   PharmacologyCatalogItem,
   PharmacologyCatalogSearchResult,
+  PharmacologyDosageDetail,
   PharmacologyIngredientDetail,
+  PharmacologyInteractionDetail,
   PharmacologyProductDetail,
 } from "@/services/pharmacology/pharmacology-service";
 
@@ -50,6 +55,8 @@ export interface StructuredPrescriptionItem {
   readonly isHighRiskMedication: boolean;
   readonly highRiskCategory: string | null;
   readonly hasVerifiedPosology: boolean;
+  readonly appliedSchemeTitle?: string | null;
+  readonly appliedSchemeSource?: string | null;
 }
 
 export function formatPrescriptionPlainText(params: {
@@ -140,6 +147,62 @@ export function PrescriptionBuilderClient({
   // Lista da prescricao (100% client-side em memoria — zero PHI enviado ao servidor)
   const [items, setItems] = useState<readonly StructuredPrescriptionItem[]>([]);
   const [editingLocalId, setEditingLocalId] = useState<string | null>(null);
+  const [appliedScheme, setAppliedScheme] = useState<{
+    readonly title: string;
+    readonly source: string | null;
+  } | null>(null);
+  const [knownPublishedInteractions, setKnownPublishedInteractions] = useState<
+    Record<string, readonly PharmacologyInteractionDetail[]>
+  >({});
+
+  // Esquemas revisados disponiveis para sugestao controlada:
+  // REGRA ABSOLUTA: somente monografia PUBLICADA + esquema 'clinically_reviewed' podem alimentar preenchimento automatico.
+  const reviewedDosages: readonly PharmacologyDosageDetail[] = useMemo(() => {
+    if (!selectedDetail || !selectedDetail.hasPublishedClinicalMonograph) {
+      return [];
+    }
+    return selectedDetail.dosages.filter(
+      (d) => d.clinicalReviewStatus === "clinically_reviewed",
+    );
+  }, [selectedDetail]);
+
+  const detectedPublishedInteractions = useMemo(() => {
+    const out: {
+      readonly key: string;
+      readonly drugA: string;
+      readonly drugB: string;
+      readonly severity: string;
+      readonly effect: string;
+      readonly management: string;
+    }[] = [];
+    const seen = new Set<string>();
+    for (const item of items) {
+      const list = knownPublishedInteractions[item.ingredientSlug] ?? [];
+      for (const inter of list) {
+        if (inter.editorialStatus !== "published") continue;
+        const target = items.find(
+          (other) =>
+            other.localId !== item.localId &&
+            inter.interactingSubstanceName
+              .toLowerCase()
+              .includes(other.activeIngredientName.toLowerCase().split(" ")[0] ?? ""),
+        );
+        if (!target) continue;
+        const k = [item.ingredientSlug, target.ingredientSlug, inter.id].sort().join("|");
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({
+          key: k,
+          drugA: item.activeIngredientName,
+          drugB: target.activeIngredientName,
+          severity: inter.severity,
+          effect: inter.clinicalEffect,
+          management: inter.management,
+        });
+      }
+    }
+    return out;
+  }, [items, knownPublishedInteractions]);
   const [prescriptionDate, setPrescriptionDate] = useState(() =>
     new Date().toISOString().slice(0, 10),
   );
@@ -231,8 +294,18 @@ export function PrescriptionBuilderClient({
       };
       if (data.status === "ok" && data.detail) {
         setSelectedDetail(data.detail);
+        const pubInters = (data.detail.interactions ?? []).filter(
+          (i) => i.editorialStatus === "published",
+        );
+        if (pubInters.length > 0) {
+          setKnownPublishedInteractions((prev) => ({
+            ...prev,
+            [data.detail!.slug]: pubInters,
+          }));
+        }
         // Exige selecao explicita da apresentacao confirmada (nao seleciona por aproximacao)
         setSelectedProductId("");
+        setAppliedScheme(null);
         setDose("");
         setUnit("");
         setRoute("");
@@ -250,6 +323,30 @@ export function PrescriptionBuilderClient({
     } finally {
       setLoadingDetail(false);
     }
+  }
+
+  function handleApplyReviewedScheme(scheme: PharmacologyDosageDetail) {
+    // Trava dupla: nunca aplica esquema nao revisado clinicamente ou de monografia nao publicada
+    if (
+      !selectedDetail?.hasPublishedClinicalMonograph ||
+      scheme.clinicalReviewStatus !== "clinically_reviewed"
+    ) {
+      return;
+    }
+    setDose(scheme.startingDose ?? scheme.dosePerAdministration ?? scheme.maintenanceDose ?? "");
+    setUnit(scheme.doseUnit ?? "");
+    setRoute(scheme.route);
+    setFrequency(scheme.frequency);
+    setInterval(scheme.doseInterval ?? "");
+    setDuration(scheme.duration ?? "");
+    if (scheme.notes) {
+      setObservations(scheme.notes);
+    }
+    setAppliedScheme({
+      title: scheme.schemeTitle ?? scheme.indicationContext,
+      source: scheme.sourceLocation ?? null,
+    });
+    setFormError(null);
   }
 
   function handleSelectPresentation(productId: string) {
@@ -310,7 +407,9 @@ export function PrescriptionBuilderClient({
       highRiskCategory: selectedDetail.highRiskCategory,
       hasVerifiedPosology:
         selectedDetail.hasPublishedClinicalMonograph &&
-        selectedDetail.dosages.length > 0,
+        reviewedDosages.length > 0,
+      appliedSchemeTitle: appliedScheme?.title ?? null,
+      appliedSchemeSource: appliedScheme?.source ?? null,
     };
 
     if (editingLocalId) {
@@ -643,14 +742,50 @@ export function PrescriptionBuilderClient({
                 </div>
               )}
 
-              {/* Aviso transparente quando sem posologia revisada */}
-              {(!selectedDetail.hasPublishedClinicalMonograph ||
-                selectedDetail.dosages.length === 0) && (
+              {/* Esquemas terapeuticos revisados disponiveis (somente clinically_reviewed + monografia publicada) */}
+              {reviewedDosages.length > 0 ? (
+                <div className="space-y-2 border-l-2 border-[var(--color-brand-accent)] bg-[var(--color-surface-card)] px-3 py-2.5 text-xs">
+                  <p className="font-semibold text-[var(--color-brand-primary)]">
+                    Esquemas revisados disponíveis ({reviewedDosages.length}) — seleção opcional com ajuste manual livre
+                  </p>
+                  <div className="divide-y divide-[var(--color-border-subtle)]">
+                    {reviewedDosages.map((sch) => (
+                      <div
+                        key={sch.id}
+                        className="flex flex-wrap items-start justify-between gap-2 py-2"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="font-medium text-[var(--color-text-primary)]">
+                            {sch.schemeTitle ?? sch.indicationContext}
+                          </p>
+                          <p className="text-[11px] text-[var(--color-text-secondary)]">
+                            {DOSAGE_POPULATION_LABELS[sch.population] ?? sch.population} ·{" "}
+                            {THERAPEUTIC_GOAL_LABELS[sch.therapeuticGoal] ?? sch.therapeuticGoal} ·{" "}
+                            {sch.startingDose ?? sch.dosePerAdministration ?? "ver fonte"} · Via {sch.route} · {sch.frequency}
+                          </p>
+                          {sch.sourceLocation && (
+                            <p className="text-[10px] text-[var(--color-text-muted)]">
+                              Fonte: {sch.sourceLocation}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleApplyReviewedScheme(sch)}
+                          className="shrink-0 rounded border border-[var(--color-brand-accent)] bg-[var(--color-brand-accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-brand-primary)] hover:opacity-90"
+                        >
+                          Aplicar esquema revisado
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
                 <p className="border-l-2 border-[var(--color-border-strong)] bg-[var(--color-surface-card)] px-3 py-2 text-[11px] leading-relaxed text-[var(--color-text-secondary)]">
                   <strong>Posologia não revisada na CLINBASE:</strong> preencha
                   dose, via, frequência e duração conforme avaliação clínica e
                   bula/diretriz vigente. Nenhum valor posológico é gerado
-                  automaticamente.
+                  automaticamente (esquemas em rascunho não alimentam sugestões).
                 </p>
               )}
 
@@ -950,6 +1085,37 @@ export function PrescriptionBuilderClient({
               </p>
             )}
           </div>
+
+          {/* Checagem parcial de interacoes publicadas entre itens */}
+          {items.length >= 2 && (
+            <div className="space-y-2 border-l-2 border-amber-600 bg-amber-50/50 px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)] dark:border-amber-400 dark:bg-amber-950/20 print:hidden">
+              {detectedPublishedInteractions.length > 0 ? (
+                <>
+                  <p className="font-semibold text-amber-950 dark:text-amber-100">
+                    Alertas de interação publicados detectados ({detectedPublishedInteractions.length})
+                  </p>
+                  <ul className="space-y-1.5">
+                    {detectedPublishedInteractions.map((al) => (
+                      <li key={al.key} className="leading-relaxed">
+                        <strong>
+                          {al.drugA} + {al.drugB} (
+                          {INTERACTION_SEVERITY_LABELS[al.severity] ?? al.severity}):
+                        </strong>{" "}
+                        {al.effect} <em>Conduta:</em> {al.management}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p>
+                  <strong>Cobertura parcial de interações:</strong> nenhuma
+                  interação publicada registrada para este par no catálogo atual.
+                  A ausência de alerta <strong>não certifica</strong> ausência de
+                  interação medicamentosa — realize conferência clínica completa.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Lista de itens estruturados */}
           {items.length === 0 ? (

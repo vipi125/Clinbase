@@ -8,6 +8,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   primaryKey,
@@ -299,6 +300,30 @@ export const medications = pgTable("medications", {
   pregnancyLactation: text("pregnancy_lactation"),
   specialPrecautions: text("special_precautions"),
   monitoring: text("monitoring"),
+  activeIngredientId: uuid("active_ingredient_id"),
+  monographWorkflowStage: text("monograph_workflow_stage")
+    .notNull()
+    .default("draft"),
+  pediatricUse: text("pediatric_use"),
+  geriatricUse: text("geriatric_use"),
+  specialSituations: text("special_situations"),
+  brazilianDivergenceSummary: text("brazilian_divergence_summary"),
+  clinicalReferences: jsonb("clinical_references")
+    .$type<
+      readonly {
+        readonly sourceId?: string | null;
+        readonly citation: string;
+        readonly location?: string | null;
+        readonly url?: string | null;
+        readonly scope?: "brazilian" | "international" | "regulatory";
+      }[]
+    >()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  primarySpecialtySlugs: text("primary_specialty_slugs")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
   visibility: contentVisibilityEnum("visibility")
     .notNull()
     .default("authenticated_only"),
@@ -377,6 +402,22 @@ export const medicationDosages = pgTable(
     clinicalReviewStatus: text("clinical_review_status")
       .notNull()
       .default("unreviewed"),
+    dedupKey: text("dedup_key").unique(),
+    schemeTitle: text("scheme_title"),
+    therapeuticGoal: text("therapeutic_goal").notNull().default("treatment"),
+    severityContext: text("severity_context"),
+    careSetting: text("care_setting"),
+    startingDose: text("starting_dose"),
+    maintenanceDose: text("maintenance_dose"),
+    targetDose: text("target_dose"),
+    loadingDose: text("loading_dose"),
+    doseInterval: text("dose_interval"),
+    titrationSchedule: text("titration_schedule"),
+    specialPopulationNotes: text("special_population_notes"),
+    renalAdjustmentNote: text("renal_adjustment_note"),
+    hepaticAdjustmentNote: text("hepatic_adjustment_note"),
+    brazilianAlignmentNote: text("brazilian_alignment_note"),
+    sortOrder: integer("sort_order").notNull().default(0),
   },
   (table) => [
     index("medication_dosages_medication_id_idx").on(table.medicationId),
@@ -398,6 +439,19 @@ export const medicationInteractions = pgTable(
     severity: interactionSeverityEnum("severity").notNull(),
     clinicalEffect: text("clinical_effect").notNull(),
     management: text("management").notNull(),
+    dedupKey: text("dedup_key").unique(),
+    activeIngredientAId: uuid("active_ingredient_a_id"),
+    activeIngredientBId: uuid("active_ingredient_b_id"),
+    mechanism: text("mechanism"),
+    evidenceLevel: text("evidence_level").notNull().default("confirmed"),
+    populationContext: text("population_context"),
+    sourceId: uuid("source_id"),
+    sourceCitation: text("source_citation"),
+    sourceLocation: text("source_location"),
+    editorialStatus: text("editorial_status").notNull().default("draft"),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
     index("medication_interactions_med_a_idx").on(table.medicationAId),
@@ -635,6 +689,23 @@ export const medicationSusStatus = pgTable(
     accessCriteria: text("access_criteria"),
     localVariationWarning: text("local_variation_warning"),
     verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull(),
+    dedupKey: text("dedup_key").unique(),
+    activeIngredientId: uuid("active_ingredient_id"),
+    coveredIndication: text("covered_indication"),
+    dispensingResponsibility: text("dispensing_responsibility"),
+    requiredDocuments: text("required_documents")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    restrictionsNote: text("restrictions_note"),
+    pcdtUrl: text("pcdt_url"),
+    pcdtVersion: text("pcdt_version"),
+    effectivePeriod: text("effective_period"),
+    sourceCitation: text("source_citation"),
+    sourceId: uuid("source_id"),
+    verificationStatus: text("verification_status")
+      .notNull()
+      .default("verified"),
   },
   (table) => [
     index("medication_sus_status_medication_id_idx").on(table.medicationId),

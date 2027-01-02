@@ -29,6 +29,44 @@ export const PHARMACOLOGY_MATCH_CONFIDENCES = [
 export type PharmacologyMatchConfidence =
   (typeof PHARMACOLOGY_MATCH_CONFIDENCES)[number];
 
+export type PharmacologyIdentityClassification =
+  | "official_dcb_confirmed"
+  | "official_anvisa_name"
+  | "official_rename_name"
+  | "documentary_match"
+  | "probable_match"
+  | "unverified"
+  | "conflicting";
+
+export type PharmacologyQuarantineStatus =
+  | "none"
+  | "quarantined"
+  | "resolved_confirmed"
+  | "resolved_rejected";
+
+export interface PharmacologyNameHistoryEntry {
+  readonly previousName: string;
+  readonly source: string;
+  readonly recordedAt: string;
+  readonly reason?: string;
+}
+
+export interface PharmacologyRegulatoryHistoryEntry {
+  readonly runId: string;
+  readonly recordedAt: string;
+  readonly changedFields: readonly string[];
+  readonly previousValues: Record<string, string | number | boolean | null>;
+}
+
+export interface PharmacologyIngestionDiffSummary {
+  readonly previousRunId: string | null;
+  readonly inserted: number;
+  readonly updated: number;
+  readonly unchanged: number;
+  readonly newlyQuarantined: number;
+  readonly missingFromLatest: number;
+}
+
 export interface PharmacologySourceProvenance {
   readonly sourceName: string;
   readonly sourceUrl: string;
@@ -79,6 +117,9 @@ export const pharmacologyIngestionRuns = pgTable(
       .$type<readonly PharmacologyIngestionInconsistency[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    diffSummary: jsonb("diff_summary")
+      .$type<PharmacologyIngestionDiffSummary | null>()
+      .default(null),
     triggeredBy: text("triggered_by").references(() => profiles.id, {
       onDelete: "set null",
     }),
@@ -127,6 +168,23 @@ export const activeIngredients = pgTable(
     matchConfidence: text("match_confidence")
       .notNull()
       .default("official_id_confirmed"),
+    identityClassification: text("identity_classification")
+      .$type<PharmacologyIdentityClassification>()
+      .notNull()
+      .default("unverified"),
+    identityVerificationMethod: text("identity_verification_method"),
+    identitySourceVersion: text("identity_source_version"),
+    identityVerifiedAt: timestamp("identity_verified_at", {
+      withTimezone: true,
+    }),
+    nameHistory: jsonb("name_history")
+      .$type<readonly PharmacologyNameHistoryEntry[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    specialtyTags: text("specialty_tags")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     clinicalReviewStatus: text("clinical_review_status")
       .notNull()
       .default("unreviewed_regulatory_only"),
@@ -199,6 +257,32 @@ export const anvisaRegulatoryProducts = pgTable(
     matchConfidence: text("match_confidence")
       .notNull()
       .default("official_id_confirmed"),
+    quarantineStatus: text("quarantine_status")
+      .$type<PharmacologyQuarantineStatus>()
+      .notNull()
+      .default("none"),
+    quarantineReason: text("quarantine_reason"),
+    quarantineAuditNote: text("quarantine_audit_note"),
+    quarantinedAt: timestamp("quarantined_at", { withTimezone: true }),
+    quarantineResolvedAt: timestamp("quarantine_resolved_at", {
+      withTimezone: true,
+    }),
+    quarantineResolvedBy: text("quarantine_resolved_by").references(
+      () => profiles.id,
+      { onDelete: "set null" },
+    ),
+    firstSeenRunId: uuid("first_seen_run_id").references(
+      () => pharmacologyIngestionRuns.id,
+      { onDelete: "set null" },
+    ),
+    lastSeenRunId: uuid("last_seen_run_id").references(
+      () => pharmacologyIngestionRuns.id,
+      { onDelete: "set null" },
+    ),
+    regulatoryHistory: jsonb("regulatory_history")
+      .$type<readonly PharmacologyRegulatoryHistoryEntry[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     ingestionRunId: uuid("ingestion_run_id").references(
       () => pharmacologyIngestionRuns.id,
       { onDelete: "set null" },

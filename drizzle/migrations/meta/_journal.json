@@ -78,6 +78,13 @@
       "when": 1798769400000,
       "tag": "0010_pharmacology_official_catalog_and_ingestion",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798773000000,
+      "tag": "0011_stage10_pharmacology_identity_quarantine_monographs",
+      "breakpoints": true
     }
   ]
 }

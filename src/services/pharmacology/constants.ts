@@ -5,7 +5,84 @@ export const PHARMACOLOGY_MATCH_CONFIDENCE_LABELS: Readonly<
   strong_documentary_match: "Correspondência documental forte",
   probable_text_match: "Correspondência textual provável",
   unconfirmed: "Não confirmado",
-  conflicting: "Conflitante (requer auditoria)",
+  conflicting: "Conflitante (quarentena)",
+};
+
+export const PHARMACOLOGY_IDENTITY_CLASSIFICATION_LABELS: Readonly<
+  Record<string, string>
+> = {
+  official_dcb_confirmed: "DCB oficial confirmada (ANVISA/Farmacopeia)",
+  official_rename_name: "Denominação oficial RENAME 2024 (MS)",
+  official_anvisa_name: "Denominação em registro ANVISA (sem lista DCB independente)",
+  documentary_match: "Correspondência documental forte",
+  probable_match: "Correspondência provável",
+  unverified: "Sem confirmação independente",
+  conflicting: "Divergente entre fontes (em auditoria)",
+};
+
+export const PHARMACOLOGY_QUARANTINE_STATUS_LABELS: Readonly<
+  Record<string, string>
+> = {
+  none: "Regular",
+  quarantined: "Em quarentena (bloqueado no catálogo público)",
+  resolved_confirmed: "Conflito auditado e confirmado",
+  resolved_rejected: "Conflito auditado e rejeitado",
+};
+
+export const MONOGRAPH_WORKFLOW_STAGE_LABELS: Readonly<
+  Record<string, string>
+> = {
+  draft: "Rascunho editorial (não publicado)",
+  in_review: "Em revisão clínica",
+  changes_requested: "Ajustes solicitados",
+  approved: "Aprovada (aguardando publicação)",
+  published: "Publicada e revisada clinicamente",
+  superseded: "Substituída por versão posterior",
+};
+
+export const THERAPEUTIC_GOAL_LABELS: Readonly<Record<string, string>> = {
+  treatment: "Tratamento",
+  prophylaxis: "Profilaxia",
+  loading: "Dose de ataque",
+  maintenance: "Manutenção",
+  rescue: "Resgate",
+  tapering: "Desmame",
+  continuous: "Uso contínuo",
+  fixed_duration: "Tempo determinado",
+};
+
+export const DOSAGE_POPULATION_LABELS: Readonly<Record<string, string>> = {
+  adult: "Adultos",
+  pediatric: "Pediatria",
+  neonatal: "Neonatologia",
+  elderly: "Idosos",
+  pregnant: "Gestação / Lactação",
+  special: "População especial",
+};
+
+export const INTERACTION_SEVERITY_LABELS: Readonly<Record<string, string>> = {
+  contraindicated: "Contraindicada",
+  major: "Maior (alto risco)",
+  moderate: "Moderada",
+  minor: "Menor",
+};
+
+export const INTERACTION_EVIDENCE_LEVEL_LABELS: Readonly<
+  Record<string, string>
+> = {
+  confirmed: "Interação comprovada",
+  potential: "Interação potencial",
+  theoretical: "Interação teórica",
+  insufficient_data: "Ausência de dados suficientes",
+};
+
+export const SUS_ACCESS_COMPONENT_LABELS: Readonly<Record<string, string>> = {
+  cbaf_atencao_basica: "CBAF — Componente Básico (Atenção Primária / UBS)",
+  cesaf_estrategico: "CESAF — Componente Estratégico",
+  ceaf_especializado: "CEAF — Componente Especializado (PCDT / LME)",
+  hospitalar_sus: "Componente Hospitalar / Urgência SUS",
+  not_incorporated_sus: "Não incorporado ao SUS",
+  commercial_only: "Acesso predominante em rede privada / comercial",
 };
 
 export const CLINICAL_REVIEW_STATUS_LABELS: Readonly<Record<string, string>> = {

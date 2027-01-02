@@ -206,6 +206,7 @@ describe("Etapa 9 — Catálogo Farmacológico e Prescrição Estruturada (UI + 
         isHighRiskMedication: false,
         highRiskCategory: null,
         matchConfidence: "official_id_confirmed",
+        identityClassification: "official_rename_name",
         clinicalReviewStatus: "unreviewed_regulatory_only",
         presentationsCount: 2,
         sampleCommercialNames: ["COREG", "CARVEDILOL"],
@@ -249,9 +250,14 @@ describe("Etapa 9 — Catálogo Farmacológico e Prescrição Estruturada (UI + 
           isHighRiskMedication: false,
           highRiskCategory: null,
           matchConfidence: "official_id_confirmed",
+          identityClassification: "official_rename_name",
+          identitySourceVersion: "RENAME 2024 (2ª edição)",
           clinicalReviewStatus: "unreviewed_regulatory_only",
           hasPublishedClinicalMonograph: false,
+          monograph: null,
           sourceProvenance: null,
+          susAccess: [],
+          interactions: [],
           products: [
             {
               id: "prod-1",

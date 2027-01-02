@@ -1,8 +1,19 @@
+import crypto from "node:crypto";
 import type {
+  PharmacologyIdentityClassification,
   PharmacologyIngestionInconsistency,
   PharmacologyMatchConfidence,
+  PharmacologyQuarantineStatus,
 } from "@/db/schema/pharmacology";
 import { detectHighRiskCategory } from "./constants";
+
+export interface OfficialDcbEntry {
+  readonly dcbCode: string;
+  readonly dcbName: string;
+  readonly normalizedName: string;
+  readonly casNumber: string | null;
+  readonly classification: string | null;
+}
 
 export interface AnvisaRegistryIndexRow {
   readonly registration9: string;
@@ -35,12 +46,17 @@ export interface NormalizedIngredientCandidate {
   readonly slug: string;
   readonly normalizedName: string;
   readonly displayName: string;
-  readonly dcbName: string;
+  readonly dcbName: string | null;
+  readonly dcbCode: string | null;
   readonly therapeuticClasses: readonly string[];
+  readonly specialtyTags: readonly string[];
   readonly isCombination: boolean;
   readonly isHighRiskMedication: boolean;
   readonly highRiskCategory: string | null;
   readonly matchConfidence: PharmacologyMatchConfidence;
+  readonly identityClassification: PharmacologyIdentityClassification;
+  readonly identityVerificationMethod: string;
+  readonly identitySourceVersion: string;
 }
 
 export interface NormalizedRegulatoryProductCandidate {
@@ -78,6 +94,8 @@ export interface NormalizedRegulatoryProductCandidate {
   readonly pmvgSemImpostosCents: number | null;
   readonly pmvg18Cents: number | null;
   readonly matchConfidence: PharmacologyMatchConfidence;
+  readonly quarantineStatus: PharmacologyQuarantineStatus;
+  readonly quarantineReason: string | null;
 }
 
 export interface ReconciliationBatchResult {
@@ -246,6 +264,208 @@ export function parseCmedPresentationParts(presentationRaw: string): {
   };
 }
 
+/**
+ * Parser auditavel da Lista Consolidada Oficial das Denominacoes Comuns Brasileiras (DCB - ANVISA/Farmacopeia)
+ * em formato CSV exportado da planilha oficial (colunas N° DCB, DENOMINACAO COMUM BRASILEIRA, N° CAS, CLASSIFICACAO).
+ */
+export function buildOfficialDcbIndex(csvText: string): {
+  readonly index: Map<string, OfficialDcbEntry>;
+  readonly rowsRead: number;
+  readonly headerValid: boolean;
+} {
+  const lines = csvText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) {
+    return { index: new Map(), rowsRead: 0, headerValid: false };
+  }
+  const delimiter = lines[0]!.includes(";") ? ";" : ",";
+  const splitLine = (line: string) =>
+    delimiter === ";"
+      ? parseSemicolonCsvLine(line)
+      : line.split(",").map((c) => c.replace(/^"|"$/g, "").trim());
+
+  const header = splitLine(lines[0]!.replace(/^\uFEFF/, ""));
+  const idxCode = header.findIndex(
+    (h) => /DCB/i.test(h) && /N|COD|NUM/i.test(stripAccentsPharma(h)),
+  );
+  const idxName = header.findIndex((h) =>
+    /DENOMINACAO\s+COMUM\s+BRASILEIRA|SUBSTANCIA|NOME\s+DCB/i.test(
+      stripAccentsPharma(h),
+    ),
+  );
+  const idxCas = header.findIndex((h) => /\bCAS\b/i.test(h));
+  const idxClass = header.findIndex((h) =>
+    /CLASSIFICACAO/i.test(stripAccentsPharma(h)),
+  );
+
+  if (idxCode === -1 || idxName === -1) {
+    return { index: new Map(), rowsRead: lines.length - 1, headerValid: false };
+  }
+
+  const index = new Map<string, OfficialDcbEntry>();
+  for (let i = 1; i < lines.length; i++) {
+    const cols = splitLine(lines[i]!);
+    const code = (cols[idxCode] ?? "").trim();
+    const name = (cols[idxName] ?? "").trim();
+    if (!code || !name) continue;
+    const normalizedName = normalizePharmaText(name);
+    if (!normalizedName) continue;
+    index.set(normalizedName, {
+      dcbCode: code,
+      dcbName: name,
+      normalizedName,
+      casNumber: idxCas >= 0 ? cols[idxCas]?.trim() || null : null,
+      classification: idxClass >= 0 ? cols[idxClass]?.trim() || null : null,
+    });
+  }
+
+  return { index, rowsRead: lines.length - 1, headerValid: true };
+}
+
+/**
+ * Mapeia classes terapeuticas CMED/ATC (prefixos A-V) para slugs das 29 especialidades cadastradas na CLINBASE.
+ */
+export function inferSpecialtySlugsFromClasses(
+  classes: readonly string[],
+): readonly string[] {
+  const tags = new Set<string>();
+  const joined = stripAccentsPharma(classes.join(" | ")).toUpperCase();
+  if (
+    /\bC[0-9]|CARDIO|ANTI-HIPERTENS|BETABLOQ|DIURET|ESTATIN|ANTICOAG|ANTIAGREG/.test(
+      joined,
+    )
+  ) {
+    tags.add("cardiologia");
+    tags.add("clinica-medica");
+  }
+  if (/\bR[0-9]|BRONCODILAT|ASMA|DPOC|PULMON|RESPIRAT/.test(joined)) {
+    tags.add("pneumologia");
+    tags.add("clinica-medica");
+  }
+  if (/\bA10|INSULIN|ANTIDIAB|HIPOGLICEM|\bH0[1-5]|TIREOID|ENDOCRIN/.test(joined)) {
+    tags.add("endocrinologia");
+    tags.add("clinica-medica");
+  }
+  if (/\bJ0[1-7]|ANTIBIOT|ANTIMICROB|ANTIFUNG|ANTIVIR|INFECT/.test(joined)) {
+    tags.add("infectologia");
+    tags.add("clinica-medica");
+  }
+  if (/\bN05|\bN06|ANTIDEPRESS|ANTIPSICOT|ANSIOLIT|ESTABILIZADOR/.test(joined)) {
+    tags.add("psiquiatria");
+  }
+  if (/\bN03|\bN04|ANTIEPILEP|ANTICONVULS|PARKINSON|ENXAQUECA/.test(joined)) {
+    tags.add("neurologia");
+  }
+  if (/\bN01|\bM03|ANESTES|BLOQUEADOR NEUROMUSC|SEDATIV/.test(joined)) {
+    tags.add("anestesiologia");
+    tags.add("terapia-intensiva");
+    tags.add("emergencia");
+  }
+  if (/\bL01|\bL02|ANTINEOPLAS|QUIMIOTERAP|ONCOL/.test(joined)) {
+    tags.add("oncologia");
+  }
+  if (/\bL04|\bM01|\bM04|IMUNOSSUPR|REUMAT|ANTIGOT|ANTI-INFLAM/.test(joined)) {
+    tags.add("reumatologia");
+  }
+  if (/\bA0[1-9]|GASTR|INIBIDOR DA BOMBA|ANTIACID|ANTIEMET|LAXAT/.test(joined)) {
+    tags.add("gastroenterologia");
+    tags.add("clinica-medica");
+  }
+  if (/\bG0[1-4]|UROLOG|GINECOL|CONTRACEP|PROSTAT/.test(joined)) {
+    if (/PROSTAT|UROLOG|BEXIGA/.test(joined)) tags.add("urologia");
+    if (/CONTRACEP|GINECOL|ESTROGEN|PROGEST|OBSTET/.test(joined))
+      tags.add("ginecologia-e-obstetricia");
+  }
+  if (/\bD[0-9]|DERMATOL|TOPICO/.test(joined)) {
+    tags.add("dermatologia");
+  }
+  if (/\bS01|OFTALM/.test(joined)) {
+    tags.add("oftalmologia");
+  }
+  if (/\bS02|\bR01|OTOLOG|NASAL/.test(joined)) {
+    tags.add("otorrinolaringologia");
+  }
+  if (/\bB01|\bB02|\bB03|HEMATOL|ANTIANEM|COAGUL/.test(joined)) {
+    tags.add("hematologia");
+  }
+  if (/\bV08|CONTRASTE|RADIOL/.test(joined)) {
+    tags.add("radiologia");
+  }
+  if (tags.size === 0) {
+    tags.add("clinica-medica");
+  }
+  return Array.from(tags);
+}
+
+/**
+ * Classifica honestamente a identidade de um principio ativo sem jamais declarar
+ * official_dcb_confirmed sem correspondencia real na lista oficial independente da DCB.
+ */
+export function classifyIngredientIdentity(params: {
+  readonly normalizedName: string;
+  readonly hasConfirmedAnvisaProduct: boolean;
+  readonly hasOnlyConflictingProducts: boolean;
+  readonly officialDcbIndex?: ReadonlyMap<string, OfficialDcbEntry>;
+  readonly renameNormalizedSet?: ReadonlySet<string>;
+  readonly dcbSourceVersionLabel?: string;
+}): {
+  readonly classification: PharmacologyIdentityClassification;
+  readonly method: string;
+  readonly sourceVersion: string;
+  readonly dcbCode: string | null;
+  readonly dcbName: string | null;
+} {
+  const dcbHit = params.officialDcbIndex?.get(params.normalizedName) ?? null;
+  if (dcbHit) {
+    return {
+      classification: "official_dcb_confirmed",
+      method: "exact_match_official_dcb_anvisa",
+      sourceVersion:
+        params.dcbSourceVersionLabel ??
+        "Lista Consolidada DCB (ANVISA/Farmacopeia)",
+      dcbCode: dcbHit.dcbCode,
+      dcbName: dcbHit.dcbName,
+    };
+  }
+
+  if (params.hasOnlyConflictingProducts) {
+    return {
+      classification: "conflicting",
+      method: "anvisa_cmed_substance_mismatch",
+      sourceVersion: "CMED 09/10/2026 vs ANVISA Dados Abertos 01/01/2027",
+      dcbCode: null,
+      dcbName: null,
+    };
+  }
+
+  if (params.renameNormalizedSet?.has(params.normalizedName)) {
+    return {
+      classification: "official_rename_name",
+      method: "exact_match_rename_2024_2ed",
+      sourceVersion: "RENAME 2024 (2ª edição, Ministério da Saúde)",
+      dcbCode: null,
+      dcbName: null,
+    };
+  }
+
+  if (params.hasConfirmedAnvisaProduct) {
+    return {
+      classification: "official_anvisa_name",
+      method: "anvisa_reg9_confirmed_without_independent_dcb_file",
+      sourceVersion: "ANVISA Dados Abertos 01/01/2027 + CMED 09/10/2026",
+      dcbCode: null,
+      dcbName: null,
+    };
+  }
+
+  return {
+    classification: "probable_match",
+    method: "cmed_text_without_reg9_cross_confirmation",
+    sourceVersion: "CMED 09/10/2026",
+    dcbCode: null,
+    dcbName: null,
+  };
+}
+
 export function buildAnvisaRegistryIndex(
   csvText: string,
 ): {
@@ -410,6 +630,9 @@ export function reconcileOfficialAnvisaCmedBatch(params: {
   readonly anvisaRegistryIndex: Map<string, AnvisaRegistryIndexRow>;
   readonly anvisaRestrictionIndex: Map<string, AnvisaRestrictionIndexRow>;
   readonly cmedPmvgIndex: Map<string, CmedPmvgIndexRow>;
+  readonly officialDcbIndex?: ReadonlyMap<string, OfficialDcbEntry>;
+  readonly renameNormalizedSet?: ReadonlySet<string>;
+  readonly dcbSourceVersionLabel?: string;
   readonly allowedNormalizedSubstances?: ReadonlySet<string>;
   readonly maxPresentationsPerSubstance?: number;
 }): ReconciliationBatchResult {
@@ -501,10 +724,11 @@ export function reconcileOfficialAnvisaCmedBatch(params: {
     string,
     {
       displayName: string;
-      dcbName: string;
       classes: Set<string>;
       isCombination: boolean;
       confidence: PharmacologyMatchConfidence;
+      confirmedProducts: number;
+      conflictingProducts: number;
     }
   >();
   const products: NormalizedRegulatoryProductCandidate[] = [];
@@ -593,9 +817,11 @@ export function reconcileOfficialAnvisaCmedBatch(params: {
     // Reconciliacao oficial por chave ANVISA de 9 digitos
     const regHit = params.anvisaRegistryIndex.get(reg9) ?? null;
     let matchConfidence: PharmacologyMatchConfidence = "unconfirmed";
+    let quarantineStatus: PharmacologyQuarantineStatus = "none";
+    let quarantineReason: string | null = null;
 
     if (regHit) {
-      // Verifica se ha conflito grosseiro de principio ativo entre CMED e DADOS_ABERTOS_MEDICAMENTOS
+      // Verifica se ha conflito de principio ativo entre CMED e DADOS_ABERTOS_MEDICAMENTOS
       const regPaNorm = normalizePharmaText(regHit.activeIngredientRaw ?? "");
       const firstSubToken = normalizedSubstance.split(/\s+|\+/)[0] ?? "";
       const hasTokenAgreement =
@@ -608,12 +834,14 @@ export function reconcileOfficialAnvisaCmedBatch(params: {
         confirmedCount += 1;
       } else {
         matchConfidence = "conflicting";
+        quarantineStatus = "quarantined";
+        quarantineReason = `Divergência documental no registro ANVISA ${reg9}: CMED informa "${rawSubstance}", enquanto ANVISA Dados Abertos informa "${regHit.activeIngredientRaw ?? "vazio"}" (produto ANVISA="${regHit.productName}", titular="${regHit.holderName ?? rawHolder}").`;
         conflictingCount += 1;
-        if (inconsistencies.length < 40) {
+        if (inconsistencies.length < 150) {
           inconsistencies.push({
             code: "SUBSTANCE_CONFLICT_ANVISA_CMED",
             severity: "warning",
-            message: `Conflito de substância no registro ${reg9}: CMED="${rawSubstance}" vs ANVISA="${regHit.activeIngredientRaw}".`,
+            message: quarantineReason,
             sampleRowRef: `reg:${reg9}`,
           });
         }
@@ -645,17 +873,23 @@ export function reconcileOfficialAnvisaCmedBatch(params: {
       if (therapeuticClass) existingIng.classes.add(therapeuticClass);
       if (matchConfidence === "official_id_confirmed") {
         existingIng.confidence = "official_id_confirmed";
+        existingIng.confirmedProducts += 1;
+      } else if (matchConfidence === "conflicting") {
+        existingIng.conflictingProducts += 1;
       }
     } else {
       ingredientsMap.set(normalizedSubstance, {
         displayName: cleanSubstanceDisplay,
-        dcbName: cleanSubstanceDisplay,
         classes: new Set(therapeuticClass ? [therapeuticClass] : []),
         isCombination: rawSubstance.includes(";"),
         confidence:
           matchConfidence === "official_id_confirmed"
             ? "official_id_confirmed"
-            : "strong_documentary_match",
+            : matchConfidence === "conflicting"
+              ? "conflicting"
+              : "strong_documentary_match",
+        confirmedProducts: matchConfidence === "official_id_confirmed" ? 1 : 0,
+        conflictingProducts: matchConfidence === "conflicting" ? 1 : 0,
       });
     }
 
@@ -702,23 +936,53 @@ export function reconcileOfficialAnvisaCmedBatch(params: {
       pmvgSemImpostosCents: pmvgHit?.pmvgSemImpostosCents ?? null,
       pmvg18Cents: pmvgHit?.pmvg18Cents ?? null,
       matchConfidence,
+      quarantineStatus,
+      quarantineReason,
     });
   }
 
+  const usedSlugs = new Set<string>();
   const ingredients: NormalizedIngredientCandidate[] = Array.from(
     ingredientsMap.entries(),
   ).map(([normalizedName, info]) => {
     const risk = detectHighRiskCategory(normalizedName);
+    const classesArr = Array.from(info.classes).slice(0, 6);
+    const identity = classifyIngredientIdentity({
+      normalizedName,
+      hasConfirmedAnvisaProduct: info.confirmedProducts > 0,
+      hasOnlyConflictingProducts:
+        info.confirmedProducts === 0 && info.conflictingProducts > 0,
+      officialDcbIndex: params.officialDcbIndex,
+      renameNormalizedSet: params.renameNormalizedSet,
+      dcbSourceVersionLabel: params.dcbSourceVersionLabel,
+    });
+
+    let slug = toPharmaSlug(info.displayName);
+    if (usedSlugs.has(slug)) {
+      const hash = crypto
+        .createHash("sha256")
+        .update(normalizedName)
+        .digest("hex")
+        .slice(0, 8);
+      slug = `${slug.slice(0, 110)}-${hash}`;
+    }
+    usedSlugs.add(slug);
+
     return {
-      slug: toPharmaSlug(info.displayName),
+      slug,
       normalizedName,
       displayName: info.displayName,
-      dcbName: info.dcbName,
-      therapeuticClasses: Array.from(info.classes).slice(0, 6),
+      dcbName: identity.dcbName,
+      dcbCode: identity.dcbCode,
+      therapeuticClasses: classesArr,
+      specialtyTags: inferSpecialtySlugsFromClasses(classesArr),
       isCombination: info.isCombination,
       isHighRiskMedication: risk.isHighRisk,
       highRiskCategory: risk.category,
       matchConfidence: info.confidence,
+      identityClassification: identity.classification,
+      identityVerificationMethod: identity.method,
+      identitySourceVersion: identity.sourceVersion,
     };
   });
 
