@@ -392,6 +392,9 @@ export async function getPharmacologyDetailBySlug(
                 : [
                     eq(medications.editorialStatus, "published"),
                     isNotNull(medications.publishedVersionId),
+                    ...(actor.role === "anon"
+                      ? [eq(medications.visibility, "public_selected")]
+                      : []),
                   ]),
             ),
           )
@@ -422,10 +425,20 @@ export async function getPharmacologyDetailBySlug(
             references: medRow.clinicalReferences ?? [],
           };
 
+          // Defesa em profundidade (F-01): leitores publicos recebem exclusivamente
+          // esquemas com clinical_review_status = 'clinically_reviewed' e interacoes 'published',
+          // independentemente das politicas RLS (migration 0012).
           const rawDosages = await tx
             .select()
             .from(medicationDosages)
-            .where(eq(medicationDosages.medicationId, medRow.id))
+            .where(
+              and(
+                eq(medicationDosages.medicationId, medRow.id),
+                ...(isEditorialViewer
+                  ? []
+                  : [eq(medicationDosages.clinicalReviewStatus, "clinically_reviewed")]),
+              ),
+            )
             .orderBy(asc(medicationDosages.sortOrder));
           dosageRows = rawDosages.map((d) => ({
             id: d.id,
@@ -462,7 +475,14 @@ export async function getPharmacologyDetailBySlug(
           const rawInteractions = await tx
             .select()
             .from(medicationInteractions)
-            .where(eq(medicationInteractions.medicationAId, medRow.id));
+            .where(
+              and(
+                eq(medicationInteractions.medicationAId, medRow.id),
+                ...(isEditorialViewer
+                  ? []
+                  : [eq(medicationInteractions.editorialStatus, "published")]),
+              ),
+            );
           interactionRows = rawInteractions.map((i) => ({
             id: i.id,
             interactingSubstanceName: i.interactingSubstanceName,
@@ -478,10 +498,19 @@ export async function getPharmacologyDetailBySlug(
           }));
         }
 
+        // Defesa em profundidade (F-03): leitores publicos recebem exclusivamente
+        // registros SUS com verification_status = 'verified', independentemente do RLS.
         const susRows = await tx
           .select()
           .from(medicationSusStatus)
-          .where(eq(medicationSusStatus.activeIngredientId, ing.id));
+          .where(
+            and(
+              eq(medicationSusStatus.activeIngredientId, ing.id),
+              ...(isEditorialViewer
+                ? []
+                : [eq(medicationSusStatus.verificationStatus, "verified")]),
+            ),
+          );
         const susAccess: PharmacologySusAccessDetail[] = susRows.map((s) => ({
           id: s.id,
           accessComponent: s.accessComponent,

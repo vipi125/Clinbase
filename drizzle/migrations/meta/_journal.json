@@ -85,6 +85,13 @@
       "when": 1798773000000,
       "tag": "0011_stage10_pharmacology_identity_quarantine_monographs",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798856400000,
+      "tag": "0012_harden_pharmacology_child_rls",
+      "breakpoints": true
     }
   ]
 }

@@ -16,7 +16,7 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Impacto potencial:** Exposição imediata de esquemas posológicos não revisados (`draft_extracted`) e interações em rascunho ao usuário público no instante em que qualquer monografia for publicada.
 - **Recomendação:** Criar migration `0012` exigindo `clinical_review_status = 'clinically_reviewed'` e `editorial_status = 'published'` nas policies `SELECT` para `anon`/`reader`, e aplicar os mesmos filtros explícitos em `getPharmacologyDetailBySlug`.
 - **Exige revisão humana:** Não (correção técnica/arquitetural obrigatória antes de publicar monografias).
-- **Estado:** Confirmado.
+- **Estado:** Confirmado *(histórico Etapa 11)* → **Remediado na Etapa 12A** via migration `0012_harden_pharmacology_child_rls.sql` (políticas `PERMISSIVE` atualizadas + políticas `RESTRICTIVE` `AND`) e filtros explícitos em `src/services/pharmacology/pharmacology-service.ts`, validado no PostgreSQL real `clinbase_dev` (ver [STAGE_12A_EDITORIAL_SECURITY_REMEDIATION.md](./STAGE_12A_EDITORIAL_SECURITY_REMEDIATION.md)).
 
 ### `F-02` — Reexecução da ingestão nacional rebaixa conflitos já resolvidos (`resolved_confirmed`) e apaga `official_dcb_confirmed`
 - **Categoria:** Integridade de Dados / Ingestão Farmacológica
@@ -44,7 +44,7 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Impacto potencial:** Exposição pública de critérios SUS ainda `pending_verification` quando a monografia pai for publicada.
 - **Recomendação:** Restringir `medication_sus_status_select_policy` a `verification_status = 'verified'` na migration `0012` e filtrar em `pharmacology-service.ts`.
 - **Exige revisão humana:** Não.
-- **Estado:** Confirmado.
+- **Estado:** Confirmado *(histórico Etapa 11)* → **Remediado na Etapa 12A** via migration `0012_harden_pharmacology_child_rls.sql` (substituição de `medication_sus_status_select_policy` + política `RESTRICTIVE` `medication_sus_status_restrict_public_verified`) e filtro explícito `verificationStatus = 'verified'` em `src/services/pharmacology/pharmacology-service.ts`, validado no PostgreSQL real `clinbase_dev` (ver [STAGE_12A_EDITORIAL_SECURITY_REMEDIATION.md](./STAGE_12A_EDITORIAL_SECURITY_REMEDIATION.md)).
 
 ### `F-04` — Reconciliação ANVISA 9 dígitos vulnerável a falso positivo por prefixo de sal ou `PRINCIPIO_ATIVO` vazio
 - **Categoria:** Integridade Farmacológica / Ingestão
