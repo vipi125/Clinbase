@@ -26,7 +26,12 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:all": "npm run typecheck && npm run lint && npm run test",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "qa:db-static": "node scripts/qa/audit-migrations-and-rls.mjs",
+    "qa:db-live": "node scripts/qa/audit-live-rls.mjs",
+    "qa:docs-env": "node scripts/qa/audit-docs-and-env.mjs",
+    "qa:gate": "node scripts/qa/gate.mjs --mode=gate",
+    "qa:full": "node scripts/qa/gate.mjs --mode=full"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.21.2",

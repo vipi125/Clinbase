@@ -20,12 +20,14 @@ Este diretório concentra a documentação estratégica, arquitetural, clínica,
 - **Versão documental:** **v1.3** (infraestrutura Cloudflare Workers/OpenNext + Neon PostgreSQL + Hyperdrive + Drizzle + Better Auth + `FORCE RLS` + Inteligência Científica/SUS).
 - **Implementado e validado em desenvolvimento (`clinbase_dev`):**
   - Identidade visual editorial (Proposta A), tema claro/escuro e **29 especialidades ativas** na taxonomia.
-  - Camada de banco PostgreSQL (migrações `0000`–`0009`), `ActorContext`, `ENABLE/FORCE RLS` e imutabilidade de `content_versions`, `audit_logs` e `source_verification_logs`.
+  - Camada de banco PostgreSQL (migrações `0000`–`0011`, **40/40** tabelas `public` com `ENABLE/FORCE RLS` e `0` `SECURITY DEFINER`), `ActorContext` e imutabilidade de `content_versions`, `audit_logs` e `source_verification_logs`.
   - Autenticação Better Auth, perfil expandido com localização por CEP e fluxo de verificação de e-mail em desenvolvimento.
-  - Biblioteca Clínica conectada ao Neon (`/biblioteca`, `/biblioteca/[slug]`) e leitura de capítulos via `published_snapshot` imutável (`/biblioteca/[slug]/[diseaseSlug]`).
+  - Biblioteca Clínica conectada ao Neon (`/biblioteca`, `/biblioteca/[slug]`), busca clínica conectada ao PostgreSQL e leitura de capítulos via `published_snapshot` imutável (`/biblioteca/[slug]/[diseaseSlug]`, com ICFEr publicado v1 e 28 capítulos em rascunho em maturação).
   - Núcleo Editorial (`/admin/*`) com fluxo formal `Rascunho → Em revisão → Aprovado → Publicado`.
-  - Inteligência Científica, Citações ABNT/Vancouver, Aplicabilidade Brasileira, Algoritmos, RENAME/SUS e Monitoramento (`/evidencias`, `/admin/fontes`, `/admin/evidencias`, `/admin/sus`, `/admin/monitoramento`), com catálogo real de 166 organizações científicas cobrindo as 29 especialidades.
-- **Em preparação (sem conteúdo clínico fictício):** curadoria dos primeiros capítulos clínicos reais, Farmacologia funcional, Prescrições funcionais, Documentos Médicos funcionais, busca global no PostgreSQL e ambiente de produção. (Ver [ROADMAP.md](./product/ROADMAP.md) e [DEVELOPMENT_GUIDE.md](./DEVELOPMENT_GUIDE.md).)
+  - Inteligência Científica, Citações ABNT/Vancouver, Aplicabilidade Brasileira, Algoritmos, RENAME/SUS e Monitoramento Contínuo (`/evidencias`, `/admin/fontes`, `/admin/evidencias`, `/admin/sus`, `/admin/monitoramento`), com catálogo real de 166 organizações científicas cobrindo as 29 especialidades.
+  - Farmacologia Brasileira e Prescrição Estruturada Zero-PHI (`/farmacologia`, `/farmacologia/[slug]`, `/prescricoes`, `/admin/farmacologia`, `/admin/farmacologia/quarentena`) conectadas a fontes oficiais (ANVISA/DCB, RENAME 2024, CMED), quarentena regulatória, 21 monografias estruturadas em `draft` e interações medicamentosas.
+  - Ambiente de Engenharia Otimizado: `AGENTS.md` enxuto, rules com *progressive disclosure*, 7 Agent Skills especializadas e scripts determinísticos (`npm run qa:gate`, `npm run qa:full`).
+- **Em preparação (sem conteúdo clínico fictício):** revisão clínica humana e publicação dos capítulos e monografias em rascunho, Documentos Médicos funcionais, integração progressiva de preços regionais de farmácias e ambiente de produção. (Ver [ROADMAP.md](./product/ROADMAP.md), [DEVELOPMENT_GUIDE.md](./DEVELOPMENT_GUIDE.md) e [ENGINEERING_ENVIRONMENT.md](./ENGINEERING_ENVIRONMENT.md).)
 
 ## Convenção de Origem das Decisões
 
@@ -40,6 +42,7 @@ Este diretório concentra a documentação estratégica, arquitetural, clínica,
 ### 0. Governança e Desenvolvimento (`/docs`)
 - [PROJECT_GOVERNANCE.md](./PROJECT_GOVERNANCE.md) — Constituição e governança permanente da CLINBASE (identidade inalterável, hierarquia de decisões, controle de escopo, qualidade e limites de autonomia).
 - [DEVELOPMENT_GUIDE.md](./DEVELOPMENT_GUIDE.md) — Guia prático de execução local, verificação de ambiente (`dev:check`) e testes.
+- [ENGINEERING_ENVIRONMENT.md](./ENGINEERING_ENVIRONMENT.md) — Arquitetura do ambiente Antigravity, rules com *progressive disclosure*, 7 Agent Skills, estratégia de subagentes sob demanda e scripts determinísticos (`qa:gate` / `qa:full`).
 
 ### 1. Produto (`/docs/product`)
 - [PRODUCT_VISION.md](./product/PRODUCT_VISION.md) — Visão, posicionamento, público-alvo, diferenciais e mapa dos 8 módulos.

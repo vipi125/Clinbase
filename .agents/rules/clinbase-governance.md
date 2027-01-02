@@ -40,6 +40,12 @@ Para qualquer criação, revisão ou refatoração visual em `src/`, esta govern
 
 Não redesenhar a plataforma em tarefas pontuais; respeitar integralmente a identidade editorial aprovada da CLINBASE.
 
-## 5. Autonomia e Limites
+## 5. Eficiência Operacional e Economia de Contexto
+- **Carregamento sob demanda:** não ler todas as skills nem manuais inteiros em tarefas localizadas; carregar apenas a skill pertinente e os trechos de arquivo efetivamente necessários.
+- **Sem releitura redundante:** não reler arquivos inalterados cujo conteúdo já está no contexto atual; preferir scripts determinísticos (`npm run qa:gate`, `npm run qa:full`, `npm run qa:db-static`) para verificações mecânicas.
+- **Escopo proporcional:** não rodar auditorias completas ou delegar subagentes para ajustes pontuais; nunca permitir edição concorrente dos mesmos arquivos ou migrations por múltiplos agentes.
+- **Relatórios objetivos:** entregar evidências reais e concisas (arquivos, números, comandos executados, pendências) em vez de narrativas extensas.
+
+## 6. Autonomia e Limites
 - **Autonomia direta:** corrigir bugs, refatorar dentro do escopo, criar/rodar testes, atualizar documentação impactada, executar migrações locais reversíveis em `dev` e resolver integrações sem interromper por decisões rotineiras.
 - **Exige autorização explícita:** deploy em produção, ações destrutivas ou irreversíveis, exclusão de dados/contas reais, custos relevantes não autorizados e mudanças arquiteturais substanciais. Nunca expor credenciais.

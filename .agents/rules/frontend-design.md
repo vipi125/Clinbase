@@ -1,5 +1,6 @@
 ---
-description: Regras permanentes de design editorial e engenharia de interface do CLINBASE para evitar estética genérica de template SaaS ou clichês de UI gerada por IA.
+trigger: model_decision
+description: Regras permanentes de design editorial e engenharia de interface do CLINBASE para evitar estética genérica de template SaaS ou clichês de UI gerada por IA. Ativar somente quando criar, auditar ou editar páginas, componentes ou estilos em src/.
 ---
 
 # CLINBASE — Regra de Design de Frontend
