@@ -151,7 +151,7 @@ async function main() {
           (SELECT count(*)::int FROM public.medications
             WHERE editorial_status <> 'published') AS leaked_draft_meds,
           (SELECT count(*)::int FROM public.medication_dosages
-            WHERE clinical_review_status <> 'reviewed') AS leaked_draft_dosages,
+            WHERE clinical_review_status <> 'clinically_reviewed') AS leaked_draft_dosages,
           (SELECT count(*)::int FROM public.medication_interactions
             WHERE editorial_status <> 'published') AS leaked_draft_interactions,
           (SELECT count(*)::int FROM public.pharmacology_ingestion_runs) AS leaked_ingestion_runs,
