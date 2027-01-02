@@ -12,6 +12,15 @@ export interface SpecialtyNavNode {
   plannedFocusTopics?: string[];
 }
 
+export interface DynamicSpecialtyNavItem {
+  readonly slug: string;
+  readonly name: string;
+  readonly publishedChapterCount: number;
+  readonly maturity: ContentMaturityState;
+  readonly isPilot?: boolean;
+  readonly plannedFocusTopics?: readonly string[];
+}
+
 export interface SearchCategoryMeta {
   id:
     | "diseases"
@@ -309,23 +318,23 @@ export const PLATFORM_MODULES: PlatformModuleMeta[] = [
     title: "Biblioteca Clínica",
     summary:
       "Doenças e síndromes organizadas em blocos estruturados, copiáveis e hierárquicos por especialidade.",
-    phaseLabel: "Em curadoria",
+    phaseLabel: "Disponível",
     href: "/biblioteca",
   },
   {
     code: "02",
     title: "Farmacologia",
     summary:
-      "Fichas farmacológicas independentes com DCB, apresentações, posologias, ajustes, interações e requisitos de receituário.",
-    phaseLabel: "Em curadoria",
+      "Catálogo regulatório brasileiro (ANVISA, CMED e RENAME) e monografias em revisão clínica progressiva.",
+    phaseLabel: "Disponível",
     href: "/medicamentos",
   },
   {
     code: "03",
     title: "Prescrição Médica",
     summary:
-      "Modelos por contexto assistencial diferenciando dose por administração, diária, por peso e máxima.",
-    phaseLabel: "Em curadoria",
+      "Construtor de prescrição estruturada zero-PHI com alerta de segurança para interações e restrições.",
+    phaseLabel: "Disponível",
     href: "/prescricoes",
   },
   {
@@ -341,7 +350,8 @@ export const PLATFORM_MODULES: PlatformModuleMeta[] = [
     title: "SUS e Particulares",
     summary:
       "Classificação qualificada (CBAF, CESAF, CEAF/PCDT, Hospitalar), exibida apenas com fonte oficial verificada.",
-    phaseLabel: "Em breve",
+    phaseLabel: "Em curadoria",
+    href: "/medicamentos",
   },
   {
     code: "06",
@@ -355,7 +365,7 @@ export const PLATFORM_MODULES: PlatformModuleMeta[] = [
     title: "Fontes e Versionamento",
     summary:
       "Rastreabilidade obrigatória, citação ABNT/Vancouver, aplicabilidade brasileira, catálogo de sociedades e histórico imutável de versões.",
-    phaseLabel: "Ativo",
+    phaseLabel: "Disponível",
     href: "/evidencias",
   },
   {
@@ -363,7 +373,7 @@ export const PLATFORM_MODULES: PlatformModuleMeta[] = [
     title: "Documentos Médicos",
     summary:
       "Orientações oficiais versionadas para receituários, atestados, LME/CEAF, relatórios judiciais e Declaração de Óbito.",
-    phaseLabel: "Em curadoria",
+    phaseLabel: "Em preparação",
     href: "/documentos",
   },
 ];

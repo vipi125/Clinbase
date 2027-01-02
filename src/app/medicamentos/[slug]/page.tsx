@@ -276,11 +276,31 @@ export default async function MedicamentoDetailPage({
             Máximo ao Consumidor) e <strong>PMVG</strong> (Preço Máximo de Venda
             ao Governo) são <strong>tetos regulatórios oficiais da CMED</strong>{" "}
             — não representam preço comercial praticado em balcão.
+            {(() => {
+              const competences = Array.from(
+                new Set(
+                  detail.products
+                    .map((p) => p.cmedCompetence?.trim())
+                    .filter((v): v is string => Boolean(v)),
+                ),
+              );
+              if (competences.length === 0) return null;
+              return (
+                <>
+                  {" "}
+                  Competência CMED registrada:{" "}
+                  <strong className="tabular-clinical font-mono text-[var(--color-text-primary)]">
+                    {competences.join(", ")}
+                  </strong>
+                  .
+                </>
+              );
+            })()}
           </p>
         </div>
 
         <div className="overflow-x-auto border-y border-[var(--color-border-subtle)]">
-          <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+          <table className="w-full min-w-[900px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] text-[11px] font-semibold text-[var(--color-text-muted)] uppercase">
                 <th className="px-3 py-2.5">Nome comercial / Titular</th>
@@ -290,6 +310,7 @@ export default async function MedicamentoDetailPage({
                 <th className="px-3 py-2.5 text-right">PF 18%</th>
                 <th className="px-3 py-2.5 text-right">PMC 18%</th>
                 <th className="px-3 py-2.5 text-right">PMVG 18%</th>
+                <th className="px-3 py-2.5 text-right">Competência CMED</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--color-border-subtle)]">
@@ -365,6 +386,9 @@ export default async function MedicamentoDetailPage({
                   </td>
                   <td className="tabular-clinical px-3 py-3 text-right font-mono text-[var(--color-text-secondary)]">
                     {formatCentsBrl(prod.pmvg18Cents)}
+                  </td>
+                  <td className="tabular-clinical px-3 py-3 text-right font-mono text-[11px] text-[var(--color-text-muted)]">
+                    {prod.cmedCompetence ?? "Não informada"}
                   </td>
                 </tr>
               ))}

@@ -346,6 +346,15 @@ function normalizeSearchToken(raw: string): string {
     .trim();
 }
 
+function matchesSearchToken(haystack: string, needle: string): boolean {
+  if (!needle) return false;
+  if (needle.length <= 3) {
+    const tokens = haystack.split(/[^a-z0-9]+/).filter(Boolean);
+    return tokens.some((tok) => tok === needle || tok.startsWith(needle));
+  }
+  return haystack.includes(needle);
+}
+
 /**
  * Busca capitulos clinicos estritamente publicados e visiveis ao ator atual
  * (por nome, sinonimos, termos populares, CID-10 ou especialidade), sob FORCE RLS.
@@ -440,18 +449,22 @@ export async function searchPublishedLibraryChapters(
           );
 
           let rank = 0;
-          if (normName === normalizedQuery || normCodes.includes(normalizedQuery)) {
+          if (
+            normName === normalizedQuery ||
+            normCodes.includes(normalizedQuery) ||
+            normSyns.includes(normalizedQuery)
+          ) {
             rank = 100;
           } else if (
-            normName.includes(normalizedQuery) ||
-            normSyns.some((s) => s.includes(normalizedQuery))
+            matchesSearchToken(normName, normalizedQuery) ||
+            normSyns.some((s) => matchesSearchToken(s, normalizedQuery))
           ) {
             rank = 85;
           } else if (normCodes.some((c) => c.startsWith(normalizedQuery))) {
             rank = 80;
           } else if (
-            normSpec.includes(normalizedQuery) ||
-            normSummary.includes(normalizedQuery)
+            matchesSearchToken(normSpec, normalizedQuery) ||
+            matchesSearchToken(normSummary, normalizedQuery)
           ) {
             rank = 60;
           }

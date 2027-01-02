@@ -82,7 +82,7 @@ flowchart TB
 ```
 
 ### Resumo dos Módulos
-- **Módulo 01 — Biblioteca Clínica:** 18 especialidades iniciais (incluindo Urologia; extensíveis dinamicamente), capítulos hierárquicos e blocos clínicos estruturados.
+- **Módulo 01 — Biblioteca Clínica:** 29 especialidades ativas cadastradas (evoluídas a partir de 18 especialidades iniciais, incluindo Urologia; extensíveis dinamicamente), capítulos hierárquicos e blocos clínicos estruturados.
 - **Módulo 02 — Farmacologia:** Catálogo completo de princípios ativos, DCB, nomes comerciais, apresentações, posologias (adulto, pediátrica, peso, máxima), ajustes, interações, gestação/lactação, monitoramento e **Requisitos de prescrição e dispensação** (tipo de receituário, vias, retenção, validade, limite de quantidade, notificações, tratamento prolongado e modelos oficiais vigentes).
 - **Módulo 03 — Prescrição Médica:** Modelos estruturados por doença e cenário assistencial com cópia individual e completa.
 - **Módulo 04 — Protocolos e Diretrizes:** Linhas de tratamento (1ª, 2ª, alternativas, alergias, refratários), critérios de internação/encaminhamento e fluxogramas clínicos.

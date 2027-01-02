@@ -16,18 +16,28 @@ Este diretório concentra a documentação estratégica, arquitetural, clínica,
 
 ## Status Atual do Projeto
 
+> **Transparência de ambiente:** Todo o estado operacional abaixo refere-se exclusivamente ao ambiente de desenvolvimento (`clinbase_dev` no Neon + execução local/`workerd` preview). **Nenhum ambiente de produção foi provisionado ou lançado.**
+
 - **Governança permanente:** consolidada em [PROJECT_GOVERNANCE.md](./PROJECT_GOVERNANCE.md), com regra operacional ativa em [`.agents/rules/clinbase-governance.md`](../.agents/rules/clinbase-governance.md) e ponto de entrada em [`AGENTS.md`](../AGENTS.md).
-- **Versão documental:** **v1.3** (infraestrutura Cloudflare Workers/OpenNext + Neon PostgreSQL + Hyperdrive + Drizzle + Better Auth + `FORCE RLS` + Inteligência Científica/SUS).
+- **Versão documental:** **v1.3** (infraestrutura Cloudflare Workers/OpenNext + Neon PostgreSQL + Hyperdrive + Drizzle + Better Auth + `FORCE RLS` + Inteligência Científica/SUS + Farmacologia Brasileira).
 - **Implementado e validado em desenvolvimento (`clinbase_dev`):**
-  - Identidade visual editorial (Proposta A), tema claro/escuro e **29 especialidades ativas** na taxonomia.
-  - Camada de banco PostgreSQL (migrações `0000`–`0011`, **40/40** tabelas `public` com `ENABLE/FORCE RLS` e `0` `SECURITY DEFINER`), `ActorContext` e imutabilidade de `content_versions`, `audit_logs` e `source_verification_logs`.
+  - Identidade visual editorial (Proposta A), tema claro/escuro e **29 especialidades ativas** na taxonomia, carregadas dinamicamente do PostgreSQL na Home (`/`), na Sidebar e na Biblioteca.
+  - Camada de banco PostgreSQL (migrações `0000`–`0012`, **40/40** tabelas `public` com `ENABLE/FORCE RLS` e `0` `SECURITY DEFINER`), `ActorContext`, proteção RLS em tabelas filhas farmacológicas (`0012`) e imutabilidade de `content_versions`, `audit_logs` e `source_verification_logs`.
   - Autenticação Better Auth, perfil expandido com localização por CEP e fluxo de verificação de e-mail em desenvolvimento.
-  - Biblioteca Clínica conectada ao Neon (`/biblioteca`, `/biblioteca/[slug]`), busca clínica conectada ao PostgreSQL e leitura de capítulos via `published_snapshot` imutável (`/biblioteca/[slug]/[diseaseSlug]`, com ICFEr publicado v1 e 28 capítulos em rascunho em maturação).
-  - Núcleo Editorial (`/admin/*`) com fluxo formal `Rascunho → Em revisão → Aprovado → Publicado`.
-  - Inteligência Científica, Citações ABNT/Vancouver, Aplicabilidade Brasileira, Algoritmos, RENAME/SUS e Monitoramento Contínuo (`/evidencias`, `/admin/fontes`, `/admin/evidencias`, `/admin/sus`, `/admin/monitoramento`), com catálogo real de 166 organizações científicas cobrindo as 29 especialidades.
-  - Farmacologia Brasileira e Prescrição Estruturada Zero-PHI (`/farmacologia`, `/farmacologia/[slug]`, `/prescricoes`, `/admin/farmacologia`, `/admin/farmacologia/quarentena`) conectadas a fontes oficiais (ANVISA/DCB, RENAME 2024, CMED), quarentena regulatória, 21 monografias estruturadas em `draft` e interações medicamentosas.
-  - Ambiente de Engenharia Otimizado: `AGENTS.md` enxuto, rules com *progressive disclosure*, 7 Agent Skills especializadas e scripts determinísticos (`npm run qa:gate`, `npm run qa:full`).
-- **Em preparação (sem conteúdo clínico fictício):** revisão clínica humana e publicação dos capítulos e monografias em rascunho, Documentos Médicos funcionais, integração progressiva de preços regionais de farmácias e ambiente de produção. (Ver [ROADMAP.md](./product/ROADMAP.md), [DEVELOPMENT_GUIDE.md](./DEVELOPMENT_GUIDE.md) e [ENGINEERING_ENVIRONMENT.md](./ENGINEERING_ENVIRONMENT.md).)
+  - Biblioteca Clínica conectada ao Neon (`/biblioteca`, `/biblioteca/[slug]`), busca global unificada (`Ctrl+K`) com proteção contra siglas ambíguas e leitura de capítulos via `published_snapshot` imutável (`/biblioteca/[slug]/[diseaseSlug]`, com ICFEr publicado v1 e 28 capítulos em rascunho em maturação).
+  - Núcleo Editorial (`/admin`, `/admin/biblioteca/*`, `/admin/revisoes`, `/admin/fontes`, `/admin/evidencias`, `/admin/sus`, `/admin/monitoramento`, `/admin/usuarios`) com fluxo formal `Rascunho → Em revisão → Aprovado → Publicado`.
+  - Inteligência Científica, Citações ABNT/Vancouver, Aplicabilidade Brasileira, Algoritmos, RENAME/SUS e Monitoramento Contínuo (`/evidencias` e `/admin/*`), com catálogo real de 166 organizações científicas cobrindo as 29 especialidades.
+  - Catálogo Farmacológico Brasileiro e Prescrição Estruturada Zero-PHI (`/medicamentos`, `/medicamentos/[slug]`, `/prescricoes`, `/admin/sus`) conectados a dados regulatórios oficiais (ANVISA, CMED com competência exibida, RENAME 2024), quarentena regulatória, 21 monografias estruturadas em `draft` e matcher estruturado de interações/IECA+ARNI.
+  - Ambiente de Engenharia Otimizado: `AGENTS.md` enxuto, rules com *progressive disclosure*, 7 Agent Skills especializadas e scripts determinísticos (`npm run qa:gate`, `npm run qa:db-live`, `npm run qa:full`).
+- **Parcialmente implementado / em curadoria editorial:**
+  - Conteúdo clínico publicado: atualmente apenas 1 capítulo publicado (ICFEr v1 em Cardiologia) e 28 rascunhos distribuídos pelas demais especialidades aguardando revisão clínica humana.
+  - Monografias, posologias (`draft_extracted`), interações (`draft`) e vínculos SUS detalhados (`pending_verification`): 0 publicados ao público; aguardam revisão clínica humana e painel editorial dedicado da farmacologia (Etapa 13).
+  - Confirmação oficial DCB: parser pronto, pendente importação da Lista Consolidada Oficial das DCBs (RDC nº 955/2024).
+- **Planejado / ainda não implementado (sem conteúdo fictício):**
+  - Documentos Médicos funcionais (`/documentos` — Módulo 08 em preparação editorial).
+  - Favoritos e Histórico persistentes (`/favoritos`, `/historico`).
+  - Integração progressiva de preços regionais de farmácias (Módulo 06).
+  - Provisionamento e validação em `staging` e `production` (Cloudflare Workers Paid, Neon Launch/Scale, Resend). (Ver [ROADMAP.md](./product/ROADMAP.md), [PROJECT_BACKLOG_MASTER.md](./audits/PROJECT_BACKLOG_MASTER.md), [DEVELOPMENT_GUIDE.md](./DEVELOPMENT_GUIDE.md) e [ENGINEERING_ENVIRONMENT.md](./ENGINEERING_ENVIRONMENT.md).)
 
 ## Convenção de Origem das Decisões
 

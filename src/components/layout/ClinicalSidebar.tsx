@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -17,7 +17,10 @@ import {
   X,
 } from "lucide-react";
 import { ClinbaseLogo } from "@/components/brand/ClinbaseLogo";
-import { INITIAL_SPECIALTIES } from "@/domain/navigation";
+import {
+  INITIAL_SPECIALTIES,
+  type DynamicSpecialtyNavItem,
+} from "@/domain/navigation";
 
 const PRIMARY_NAV = [
   { href: "/", label: "Início", icon: Home },
@@ -30,25 +33,44 @@ const PRIMARY_NAV = [
   { href: "/historico", label: "Histórico", icon: Clock },
 ] as const;
 
+const FALLBACK_SPECIALTIES: readonly DynamicSpecialtyNavItem[] =
+  INITIAL_SPECIALTIES.map((s) => ({
+    slug: s.slug,
+    name: s.name,
+    publishedChapterCount: 0,
+    maturity: s.maturity,
+    isPilot: s.isPilot,
+    plannedFocusTopics: s.plannedFocusTopics,
+  }));
+
 export interface ClinicalSidebarProps {
   collapsed: boolean;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  specialties?: readonly DynamicSpecialtyNavItem[];
 }
 
 function SidebarContent({
   collapsed,
+  specialties,
   onNavigate,
 }: {
   collapsed: boolean;
+  specialties: readonly DynamicSpecialtyNavItem[];
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  const [pilotOpen, setPilotOpen] = useState(true);
-  const [otherSpecialtiesOpen, setOtherSpecialtiesOpen] = useState(false);
+  const [publishedOpen, setPublishedOpen] = useState(true);
+  const [allSpecialtiesOpen, setAllSpecialtiesOpen] = useState(false);
 
-  const pilotSpecialties = INITIAL_SPECIALTIES.filter((s) => s.isPilot);
-  const otherSpecialties = INITIAL_SPECIALTIES.filter((s) => !s.isPilot);
+  const publishedSpecialties = useMemo(
+    () => specialties.filter((s) => s.publishedChapterCount > 0),
+    [specialties],
+  );
+  const curatingSpecialties = useMemo(
+    () => specialties.filter((s) => s.publishedChapterCount === 0),
+    [specialties],
+  );
 
   return (
     <div className="flex h-full flex-col overflow-y-auto px-2.5 py-3">
@@ -95,89 +117,104 @@ function SidebarContent({
         })}
       </nav>
 
-      {/* Sumário Hierárquico de Especialidades (visível quando expandido) */}
+      {/* Sumário Dinâmico de Especialidades (sem divisão artificial por piloto) */}
       {!collapsed && (
         <div className="mt-5 border-t border-[var(--color-border-subtle)] pt-4">
-          <div className="px-2 pb-1.5">
+          <div className="flex items-center justify-between px-2 pb-1.5">
             <p className="text-[11px] font-semibold tracking-wider text-[var(--color-text-muted)] uppercase">
-              Sumário
+              Especialidades
             </p>
+            <span className="tabular-clinical font-mono text-[10px] text-[var(--color-text-muted)]">
+              {specialties.length}
+            </span>
           </div>
 
-          {/* Grupo 1: Especialidades prioritárias */}
-          <div className="space-y-0.5">
-            <button
-              type="button"
-              onClick={() => setPilotOpen((v) => !v)}
-              aria-expanded={pilotOpen}
-              className="flex min-h-8 w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs font-semibold text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-subtle)]"
-            >
-              <span>Frentes iniciais ({pilotSpecialties.length})</span>
-              {pilotOpen ? (
-                <ChevronDown className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
-              )}
-            </button>
+          {/* Bloco 1: Especialidades que já possuem capítulos publicados */}
+          {publishedSpecialties.length > 0 && (
+            <div className="mb-3 space-y-0.5">
+              <button
+                type="button"
+                onClick={() => setPublishedOpen((v) => !v)}
+                aria-expanded={publishedOpen}
+                className="flex min-h-8 w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs font-semibold text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-subtle)]"
+              >
+                <span>
+                  Com conteúdo publicado ({publishedSpecialties.length})
+                </span>
+                {publishedOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
+                )}
+              </button>
 
-            {pilotOpen && (
-              <ul className="space-y-0.5 pt-0.5 pl-0.5">
-                {pilotSpecialties.map((specialty) => {
-                  const href = `/biblioteca/${specialty.slug}`;
-                  const isCurrent =
-                    pathname === href || pathname.startsWith(`${href}/`);
+              {publishedOpen && (
+                <ul className="space-y-0.5 pt-0.5 pl-0.5">
+                  {publishedSpecialties.map((specialty) => {
+                    const href = `/biblioteca/${specialty.slug}`;
+                    const isCurrent =
+                      pathname === href || pathname.startsWith(`${href}/`);
 
-                  return (
-                    <li key={specialty.slug}>
-                      <div className="flex items-center gap-0.5">
-                        <span
-                          aria-hidden="true"
-                          className="inline-flex h-7 w-6 shrink-0 items-center justify-center"
-                        >
-                          <span className="h-1 w-1 rounded-full bg-[var(--color-border-strong)]" />
-                        </span>
-
+                    return (
+                      <li key={specialty.slug}>
                         <Link
                           href={href}
                           onClick={onNavigate}
                           aria-current={isCurrent ? "page" : undefined}
-                          className={`flex min-h-7 flex-1 items-center rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                          className={`flex min-h-7 items-center justify-between gap-2 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
                             isCurrent
                               ? "bg-[var(--color-brand-accent-soft)] text-[var(--color-brand-primary)]"
                               : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
                           }`}
                         >
-                          <span className="truncate">{specialty.name}</span>
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span
+                              aria-hidden="true"
+                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-brand-accent)]"
+                            />
+                            <span className="truncate">{specialty.name}</span>
+                          </span>
+                          <span className="tabular-clinical shrink-0 font-mono text-[10px] text-[var(--color-text-muted)]">
+                            {specialty.publishedChapterCount}
+                          </span>
                         </Link>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
 
-          {/* Grupo 2: Demais especialidades cadastradas */}
-          <div className="mt-3 space-y-0.5">
+          {/* Bloco 2: Especialidades cadastradas (todas com igual peso estrutural) */}
+          <div className="space-y-0.5">
             <button
               type="button"
-              onClick={() => setOtherSpecialtiesOpen((v) => !v)}
-              aria-expanded={otherSpecialtiesOpen}
+              onClick={() => setAllSpecialtiesOpen((v) => !v)}
+              aria-expanded={allSpecialtiesOpen}
               className="flex min-h-8 w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)]"
             >
-              <span>Outras especialidades ({otherSpecialties.length})</span>
-              {otherSpecialtiesOpen ? (
+              <span>
+                {publishedSpecialties.length > 0
+                  ? `Em curadoria (${curatingSpecialties.length})`
+                  : `Todas cadastradas (${specialties.length})`}
+              </span>
+              {allSpecialtiesOpen ? (
                 <ChevronDown className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
               ) : (
                 <ChevronRight className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
               )}
             </button>
 
-            {otherSpecialtiesOpen && (
+            {allSpecialtiesOpen && (
               <ul className="space-y-0.5 pt-0.5 pl-2">
-                {otherSpecialties.map((specialty) => {
+                {(publishedSpecialties.length > 0
+                  ? curatingSpecialties
+                  : specialties
+                ).map((specialty) => {
                   const href = `/biblioteca/${specialty.slug}`;
-                  const isCurrent = pathname === href;
+                  const isCurrent =
+                    pathname === href || pathname.startsWith(`${href}/`);
                   return (
                     <li key={specialty.slug}>
                       <Link
@@ -208,8 +245,11 @@ export function ClinicalSidebar({
   collapsed,
   mobileOpen,
   onCloseMobile,
+  specialties,
 }: ClinicalSidebarProps) {
   const mobileDialogRef = useRef<HTMLDialogElement>(null);
+  const effectiveSpecialties =
+    specialties && specialties.length > 0 ? specialties : FALLBACK_SPECIALTIES;
 
   useEffect(() => {
     const dialog = mobileDialogRef.current;
@@ -242,7 +282,10 @@ export function ClinicalSidebar({
         }`}
       >
         <div className="sticky top-14 h-[calc(100svh-3.5rem)]">
-          <SidebarContent collapsed={collapsed} />
+          <SidebarContent
+            collapsed={collapsed}
+            specialties={effectiveSpecialties}
+          />
         </div>
       </aside>
 
@@ -270,7 +313,11 @@ export function ClinicalSidebar({
             </button>
           </div>
           <div className="min-h-0 flex-1">
-            <SidebarContent collapsed={false} onNavigate={onCloseMobile} />
+            <SidebarContent
+              collapsed={false}
+              specialties={effectiveSpecialties}
+              onNavigate={onCloseMobile}
+            />
           </div>
         </div>
       </dialog>

@@ -949,6 +949,14 @@ export async function loadLinkedMedicationsForPublishedChapter(
             and(
               inArray(anvisaRegulatoryProducts.activeIngredientId, ingIds),
               eq(anvisaRegulatoryProducts.isActive, true),
+              inArray(anvisaRegulatoryProducts.quarantineStatus, [
+                "none",
+                "resolved_confirmed",
+              ]),
+              inArray(anvisaRegulatoryProducts.matchConfidence, [
+                "official_id_confirmed",
+                "strong_documentary_match",
+              ]),
             ),
           );
 

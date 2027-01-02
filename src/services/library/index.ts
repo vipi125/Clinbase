@@ -1,4 +1,10 @@
 export {
+  AMBIGUOUS_CLINICAL_ACRONYMS,
+  resolveAmbiguousAcronym,
+  type AmbiguousAcronymEntry,
+  type AmbiguousAcronymInterpretation,
+} from "./ambiguous-acronyms";
+export {
   getPublishedDiseaseChapter,
   loadPublishedDiseaseChapterForCurrentActor,
   type GetPublishedDiseaseChapterOptions,

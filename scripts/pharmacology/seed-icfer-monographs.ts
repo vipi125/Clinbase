@@ -1626,6 +1626,7 @@ async function main() {
           displayName: activeIngredients.displayName,
           dcbName: activeIngredients.dcbName,
           dcbCode: activeIngredients.dcbCode,
+          identityClassification: activeIngredients.identityClassification,
           medicationId: activeIngredients.medicationId,
         })
         .from(activeIngredients)
@@ -1660,14 +1661,18 @@ async function main() {
                     : null,
         }));
 
-        // Upsert estritamente em editorial_status = 'draft' e monograph_workflow_stage = 'draft' (NUNCA publica automaticamente)
+        // Upsert estritamente em editorial_status = 'draft', monograph_workflow_stage = 'draft'
+        // e visibility = 'authenticated_only' (padrao editorial uniforme; NUNCA publica automaticamente
+        // e so preenche dcb_name/dcb_code quando identity_classification = 'official_dcb_confirmed').
+        const hasConfirmedDcb =
+          ing.identityClassification === "official_dcb_confirmed";
         const [medRow] = await tx
           .insert(medications)
           .values({
             slug: spec.ingredientSlug,
             genericName: spec.genericName,
-            dcbName: ing.dcbName,
-            dcbCode: ing.dcbCode,
+            dcbName: hasConfirmedDcb ? ing.dcbName : null,
+            dcbCode: hasConfirmedDcb ? ing.dcbCode : null,
             pharmacologicalClass: spec.pharmacologicalClass,
             mechanismOfAction: spec.mechanismOfAction,
             indications: spec.indications,
@@ -1687,7 +1692,7 @@ async function main() {
             activeIngredientId: ing.id,
             editorialStatus: "draft",
             monographWorkflowStage: "draft",
-            visibility: "public_selected",
+            visibility: "authenticated_only",
             isDemoPlaceholder: false,
           })
           .onConflictDoUpdate({

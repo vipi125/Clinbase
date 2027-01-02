@@ -167,8 +167,8 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Fonte original e localização exata:** `public.medications` (`STAGE_11_PHARMACOLOGY_AUDIT.md`, Seção 5.2).
 - **Impacto potencial:** Contradição entre `medications.dcb_name` e `active_ingredients.identity_classification`; divergência acidental de visibilidade pública se publicadas sem revisão.
 - **Recomendação:** Padronizar `visibility = 'authenticated_only'` para todos os drafts e alinhar o preenchimento de `dcb_name` com o critério oficial da Lista DCB.
-- **Exige revisão humana:** Sim (decisão editorial de visibilidade pública).
-- **Estado:** Confirmado.
+- **Exige revisão humana:** Sim (decisão editorial de visibilidade pública no momento da publicação).
+- **Estado:** Confirmado *(histórico Etapa 11)* → **Remediado em `clinbase_dev` e no script na Etapa 12C-B** (`2/2` rascunhos com `public_selected` padronizados para `authenticated_only`, `19/19` `dcb_name` sem confirmação DCB alinhados para `NULL`, trilha imutável gravada em `audit_logs` e `scripts/pharmacology/seed-icfer-monographs.ts` corrigido; todas as `21` monografias preservadas em `draft` — ver [STAGE_12C_B_IMPLEMENTATION_REPORT.md](./STAGE_12C_B_IMPLEMENTATION_REPORT.md)).
 
 ### `F-14` — Bugs de detecção de interações em `PrescriptionBuilderClient.tsx` (`split(" ")[0]` e `?medicamento=`)
 - **Categoria:** Segurança Clínica na Prescrição / Frontend
@@ -244,7 +244,7 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Impacto potencial:** Baixo (clareza visual e higiene de estado em edição local).
 - **Recomendação:** Corrigir no bloco de hardening da Etapa 12.
 - **Exige revisão humana:** Não.
-- **Estado:** Confirmado.
+- **Estado:** Confirmado *(histórico Etapa 11)* → **Remediado integralmente entre as Etapas 12C-A e 12C-B**: (b) estado residual em `PrescriptionBuilderClient.tsx` corrigido na Etapa 12C-A; (a) exibição de `cmedCompetence` em `/medicamentos/[slug]`, (c) remoção da duplicação de `matchedMedications` em `GlobalSearchDialog.tsx` e (d) filtro explícito de quarentena/confiança em `loadLinkedMedicationsForPublishedChapter` concluídos e testados na Etapa 12C-B (ver [STAGE_12C_B_IMPLEMENTATION_REPORT.md](./STAGE_12C_B_IMPLEMENTATION_REPORT.md)).
 
 ### `F-20` — Granularidade da `TDM Claim #6`, ausência de `pharmacokinetics` nas monografias ICFEr e salto de numeração em `SYSTEM_ARCHITECTURE.md`
 - **Categoria:** Documentação / Estrutura Editorial
@@ -256,7 +256,7 @@ Classificação adotada: `CRITICAL` | `HIGH` | `MEDIUM` | `LOW` | `UNVERIFIED` |
 - **Impacto potencial:** Cosmético/documental, sem risco imediato.
 - **Recomendação:** Tratar oportunisticamente na revisão editorial/documental.
 - **Exige revisão humana:** Sim (para eventual desdobramento de `TDM Claim #6` e farmacocinética).
-- **Estado:** Confirmado.
+- **Estado:** Parcialmente remediado *(Etapa 12C-B: salto de numeração `10 → 10.3/10.4` em `SYSTEM_ARCHITECTURE.md` corrigido para `10.1/10.2`; permanecem pendentes de revisão editorial/humana o desdobramento de `TDM Claim #6` e o preenchimento de `pharmacokinetics` nas monografias ICFEr)*.
 
 ---
 

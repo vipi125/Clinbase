@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { loadPublishedLibrarySearchForCurrentActor } from "@/services/library";
+import {
+  loadPublishedLibrarySearchForCurrentActor,
+  resolveAmbiguousAcronym,
+} from "@/services/library";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +14,7 @@ export async function GET(request: Request) {
     ? Math.min(Math.max(Math.trunc(rawLimit), 1), 15)
     : 8;
 
+  const ambiguousAcronym = resolveAmbiguousAcronym(rawQuery);
   const result = await loadPublishedLibrarySearchForCurrentActor(
     rawQuery,
     limit,
@@ -21,6 +25,7 @@ export async function GET(request: Request) {
       {
         status: "unavailable",
         chapters: [],
+        ambiguousAcronym,
       },
       {
         status: 503,
@@ -33,6 +38,7 @@ export async function GET(request: Request) {
     {
       status: "ok",
       chapters: result.chapters,
+      ambiguousAcronym,
     },
     {
       status: 200,

@@ -6,7 +6,7 @@ import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { ClinicalDisclaimer } from "@/components/layout/ClinicalDisclaimer";
 import { AppShell } from "@/components/layout/AppShell";
-import HomePage from "@/app/page";
+import { HomePageView } from "@/components/home/HomePageView";
 import DocumentosMedicosPage from "@/app/documentos/page";
 import {
   INITIAL_SPECIALTIES,
@@ -18,6 +18,7 @@ import {
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
+  useRouter: () => ({ push: vi.fn() }),
 }));
 
 describe("CLINBASE — Etapa 1.1 (Identidade, Temas, Urologia e Documentos Médicos)", () => {
@@ -99,7 +100,7 @@ describe("CLINBASE — Etapa 1.1 (Identidade, Temas, Urologia e Documentos Médi
     render(
       <ThemeProvider>
         <AppShell>
-          <HomePage />
+          <HomePageView />
         </AppShell>
       </ThemeProvider>,
     );

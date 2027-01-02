@@ -9,15 +9,55 @@ import { ClinicalSidebar } from "@/components/layout/ClinicalSidebar";
 import { GlobalSearchDialog } from "@/components/layout/GlobalSearchDialog";
 import { ClinicalDisclaimer } from "@/components/layout/ClinicalDisclaimer";
 import { SessionAccountControl } from "@/components/auth/SessionAccountControl";
+import type { DynamicSpecialtyNavItem } from "@/domain/navigation";
 
 export interface AppShellProps {
   children: React.ReactNode;
+  initialSpecialties?: readonly DynamicSpecialtyNavItem[];
 }
 
-export function AppShell({ children }: AppShellProps) {
+interface OverviewApiResponse {
+  readonly status?: "ok" | "unavailable";
+  readonly specialties?: readonly DynamicSpecialtyNavItem[];
+}
+
+export function AppShell({ children, initialSpecialties }: AppShellProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [dynamicSpecialties, setDynamicSpecialties] = useState<
+    readonly DynamicSpecialtyNavItem[] | undefined
+  >(initialSpecialties);
+
+  // Hidrata especialidades ativas e contagem real de capítulos publicados a partir do PostgreSQL
+  // sem bloquear rotas estáticas e com degradação silenciosa quando offline/JSDOM.
+  useEffect(() => {
+    if (initialSpecialties && initialSpecialties.length > 0) {
+      setDynamicSpecialties(initialSpecialties);
+      return;
+    }
+    if (typeof fetch !== "function") return;
+
+    const controller = new AbortController();
+    fetch("/api/library/overview", { signal: controller.signal })
+      .then((res) => (res.ok ? (res.json() as Promise<OverviewApiResponse>) : null))
+      .then((data) => {
+        if (
+          data?.status === "ok" &&
+          Array.isArray(data.specialties) &&
+          data.specialties.length > 0
+        ) {
+          setDynamicSpecialties(data.specialties);
+        }
+      })
+      .catch(() => {
+        // Fallback gracioso para estrutura taxonômica local quando offline ou em testes isolados
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [initialSpecialties]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -121,6 +161,7 @@ export function AppShell({ children }: AppShellProps) {
           collapsed={sidebarCollapsed}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
+          specialties={dynamicSpecialties}
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -139,6 +180,7 @@ export function AppShell({ children }: AppShellProps) {
       <GlobalSearchDialog
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
+        specialties={dynamicSpecialties}
       />
     </div>
   );
